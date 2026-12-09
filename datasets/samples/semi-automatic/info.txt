@@ -1,0 +1,48 @@
+a= 167x135x135 150
+b= 120x135x55  100
+c= 135x167x135 120
+d= 135x135x167 200
+e= 100x100x100 200
+f= 200x200x200 250
+g= 200x200x200 300
+h= 100x100x100 150
+
+a
+pink 
+navy
+red
+purple
+orange
+blue
+yellow
+green
+
+b
+green
+purple
+navy
+blue
+red
+yellow
+pink
+orange
+
+c
+orange 
+pink
+purple
+green
+blue
+navy
+red
+yellow
+
+d
+navy
+orange
+blue
+green
+purple
+pink
+yellow
+red

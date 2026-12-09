@@ -1,0 +1,63 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it."
+
+title: "Stereo Vision-Based 3D Object Reconstruction"
+
+type: software
+
+authors:
+  - family-names: Oktariko
+    given-names: Firbert
+
+version: 1.0.0
+
+date-released: 2026-12-07
+
+keywords:
+  - computer vision
+  - stereo vision
+  - 3D reconstruction
+  - Harris Interest Point
+  - RANSAC
+
+preferred-citation:
+  type: thesis
+  title: "Rekonstruksi Objek 3D Menggunakan Stereo Vision dengan Metode Harris Interest Point dan RANSAC"
+  authors:
+    - family-names: Oktariko
+      given-names: Firbert
+  institution:
+    name: Universitas Tarumanagara
+  year: 2018
+  thesis-type: Undergraduate thesiscff-version: 1.2.0
+message: "If you use this software, please cite it."
+
+title: "Stereo Vision-Based 3D Object Reconstruction"
+
+type: software
+
+authors:
+  - family-names: Oktariko
+    given-names: Firbert
+
+version: 1.0.0
+
+date-released: 2026-12-07
+
+keywords:
+  - computer vision
+  - stereo vision
+  - 3D reconstruction
+  - Harris Interest Point
+  - RANSAC
+
+preferred-citation:
+  type: thesis
+  title: "Rekonstruksi Objek 3D Menggunakan Stereo Vision dengan Metode Harris Interest Point dan RANSAC"
+  authors:
+    - family-names: Oktariko
+      given-names: Firbert
+  institution:
+    name: Universitas Tarumanagara
+  year: 2018
+  thesis-type: Undergraduate thesis

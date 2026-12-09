@@ -1,0 +1,29 @@
+
+# Automatically detect text files
+* text=auto
+
+# Windows source files
+*.sln text eol=crlf
+*.cs text eol=crlf
+*.vb text eol=crlf
+*.csproj text eol=crlf
+*.vbproj text eol=crlf
+*.resx text eol=crlf
+*.config text eol=crlf
+
+# Documentation
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.cff text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.zip binary
