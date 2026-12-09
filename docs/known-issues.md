@@ -11,7 +11,12 @@ The issues are intentionally preserved in version 1.0.0 for historical and resea
 - Several archived dependency assemblies are empty or missing.
 - Some dependency references point to external directories from the original development environment.
 - Camera indices and image file paths are hard-coded.
-- Modern Visual Studio compatibility has not been verified.
+- The 1.1.0 restore script replaces reliance on empty dependency copies and external development paths. It supplies Microsoft's .NET Framework 4.8 reference assemblies (1.0.3) for the retargeted Visual Studio 2026 projects.
+- A stale zero-byte semi-automatic executable caused a Windows launch error. The renamed projects produce fresh executables. Both clean builds launched from the repository in the Debug x64 configuration.
+- The archived ClickOnce key failed to load under Visual Studio 2026. The 1.1.0 projects disable manifest generation and signing for local execution. ClickOnce publishing requires separate signing setup.
+- The automatic project's original `HelpSegmentasi.resx` was absent. Version 1.1.0 includes a short notice in the help window in place of the missing text.
+- The semi-automatic app originally required `kiria.jpg` and `kanana.jpg` at an absolute path even for startup. Version 1.1.0 loads the pair copied from the repository dataset or from a folder set through `STEREO_IMAGE_FOLDER`.
+- Both solutions completed clean Debug builds with Visual Studio 2026 Community MSBuild and opened their main windows from a temporary local copy. Camera capture, 3D output, and numerical comparison with the historical implementation remain unverified. The builds still emit warnings about obsolete APIs and existing source constructs.
 
 ## Automatic Reconstruction
 

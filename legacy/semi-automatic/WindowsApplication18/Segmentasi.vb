@@ -3,11 +3,18 @@ Public Class Segmentasi
     'Dim bitmap_kiri As Bitmap = Kamera.PictureBox1.Image.Clone()
     'Dim bitmap_kanan As Bitmap = Kamera.PictureBox2.Image.Clone()
 
-    Dim folder As String = "D:\Skripsi\Gambar\vb"
+    Dim folder As String = GetStereoImageFolder()
     Dim id1 As String = "kiria"
     Dim id2 As String = "kanana"
     Dim bitmap_kiri As String = System.IO.Path.Combine(folder, id1 & ".jpg")
     Dim bitmap_kanan As String = System.IO.Path.Combine(folder, id2 & ".jpg")
+
+    Private Shared Function GetStereoImageFolder() As String
+        Dim configuredFolder = Environment.GetEnvironmentVariable("STEREO_IMAGE_FOLDER")
+        If Not String.IsNullOrWhiteSpace(configuredFolder) Then Return configuredFolder
+
+        Return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "sample", "semi-automatic")
+    End Function
     'Dim rgb_red() As Integer = {140, 250, 30, 50, 20, 70}
     'Dim rgb_orange() As Integer = {150, 230, 60, 140, 10, 50}
     'Dim rgb_yellow() As Integer = {200, 230, 200, 230, 50, 110}

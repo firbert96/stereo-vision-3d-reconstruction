@@ -1,9 +1,9 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio 14
 VisualStudioVersion = 14.0.25123.0
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{F184B08F-C81C-45F6-A57F-5ABD9991F28F}") = "WindowsApplication18", "WindowsApplication18\WindowsApplication18.vbproj", "{C4DEEB20-411F-465B-B40F-C54470624F5C}"
+Project("{F184B08F-C81C-45F6-A57F-5ABD9991F28F}") = "Stereo Vision Semi-Automatic Reconstruction", "WindowsApplication18\StereoVision.SemiAutomatic.vbproj", "{C4DEEB20-411F-465B-B40F-C54470624F5C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

@@ -20,10 +20,13 @@ namespace WindowsFormsApplication7
         VideoCapture capture2;
         Mat img1;
         Mat img2;
+        public Image LeftImage => pictureBox1.Image;
+        public Image RightImage => pictureBox2.Image;
 
         public Kamera()
         {
             InitializeComponent();
+            button2.Enabled = false;
             Run();
         }
         private void Run()
@@ -36,31 +39,59 @@ namespace WindowsFormsApplication7
             catch (Exception Ex)
             {
                 MessageBox.Show(Ex.Message);
+                button1.Enabled = false;
                 return;
             }
             Application.Idle += ProcessFrame;
         }
         private void ProcessFrame(object sender,EventArgs e)
         {
-            img1= capture1.QueryFrame();
-            img2= capture2.QueryFrame();
+            var previousLeft = img1;
+            var previousRight = img2;
+            img1 = capture1.QueryFrame();
+            img2 = capture2.QueryFrame();
             imageBox1.Image = img1;
             imageBox2.Image = img2;
+            previousLeft?.Dispose();
+            previousRight?.Dispose();
         }
         public void button1_Click(object sender, EventArgs e)
         {
-            pictureBox1.Image = img1.ToImage<Bgr, byte>().Bitmap;
-            pictureBox2.Image = img2.ToImage<Bgr, byte>().Bitmap;
-            pictureBox1.Image.Save("kiri123.jpg");
-            pictureBox2.Image.Save("kanan123.jpg");
+            if (img1 == null || img2 == null || img1.IsEmpty || img2.IsEmpty || img1.Size != img2.Size)
+            {
+                MessageBox.Show(this, "Kedua kamera harus menyediakan citra dengan ukuran yang sama.");
+                return;
+            }
+
+            using (var left = img1.ToImage<Bgr, byte>())
+            using (var right = img2.ToImage<Bgr, byte>())
+            {
+                var previousLeft = LeftImage;
+                var previousRight = RightImage;
+                pictureBox1.Image = new Bitmap(left.Bitmap);
+                pictureBox2.Image = new Bitmap(right.Bitmap);
+                previousLeft?.Dispose();
+                previousRight?.Dispose();
+            }
+            button2.Enabled = true;
         }
 
         private void button2_Click(object sender, EventArgs e)
         {
 
-            Segmentasi obj = new Segmentasi();
-            this.Dispose();
-            obj.Show();
+            DialogResult = DialogResult.OK;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Application.Idle -= ProcessFrame;
+            imageBox1.Image = null;
+            imageBox2.Image = null;
+            img1?.Dispose();
+            img2?.Dispose();
+            capture1?.Dispose();
+            capture2?.Dispose();
+            base.OnFormClosed(e);
         }
 
         private void aboutToolStripMenuItem_Click(object sender, EventArgs e)

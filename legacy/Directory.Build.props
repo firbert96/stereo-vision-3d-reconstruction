@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <LegacyDependencyRoot>$(MSBuildThisFileDirectory)obj\compat</LegacyDependencyRoot>
+    <GenerateResourceMSBuildArchitecture>CurrentArchitecture</GenerateResourceMSBuildArchitecture>
+    <GenerateResourceMSBuildRuntime>CurrentRuntime</GenerateResourceMSBuildRuntime>
+    <TargetFrameworkRootPath Condition="Exists('$(LegacyDependencyRoot)\net48\build\.NETFramework\v4.8\RedistList\FrameworkList.xml')">$(LegacyDependencyRoot)\net48\build</TargetFrameworkRootPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(LegacyDependencyRoot)\native-x64\*.dll">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

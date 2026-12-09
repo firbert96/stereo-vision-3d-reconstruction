@@ -33,20 +33,23 @@ namespace WindowsFormsApplication7
         double[] y1 = new double[8];
         double fokus = 0;
         double baseline = 0;
-        Image img_kiri;
-        Image img_kanan;
+        private readonly Bitmap leftInput;
+        private readonly Bitmap rightInput;
+
         public Segmentasi()
         {
             InitializeComponent();
         }
+
+        public Segmentasi(Image leftImage, Image rightImage) : this()
+        {
+            leftInput = new Bitmap(leftImage);
+            rightInput = new Bitmap(rightImage);
+        }
         void repaint()
         {
-            img_kiri = Image.FromFile("kiri123.jpg");
-            img_kanan = Image.FromFile("kanan123.jpg");
-            //img_kiri = Image.FromFile("D:/Skripsi/Gambar/kirih.jpg");
-            //img_kanan = Image.FromFile("D:/Skripsi/Gambar/kananh.jpg");
-            citra_kiri = (Bitmap)img_kiri.Clone();
-            citra_kanan = (Bitmap)img_kanan.Clone();
+            citra_kiri = (Bitmap)leftInput.Clone();
+            citra_kanan = (Bitmap)rightInput.Clone();
             height = (int)citra_kiri.Height;
             width = (int)citra_kiri.Width;
             bitmap = new Bitmap(2 * width, height);

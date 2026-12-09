@@ -105,16 +105,35 @@ Version 1.0.0 is a historical source-code archive.
 
 The applications were originally developed using Visual Studio 2015 and .NET Framework 4.5.2.
 
-The original dependency assemblies are incomplete, and the applications contain environment-specific configurations. Successful compilation and execution on modern development environments are not currently guaranteed.
+### Run the 1.1.0 working tree in Visual Studio 2026
 
-This release intentionally preserves the original algorithm implementations, including their known limitations.
+1. On x64 Windows, install Visual Studio 2026 with the **.NET desktop development** workload. You can import the repository's [installer configuration](legacy/.vsconfig) in Visual Studio Installer.
+2. Open PowerShell in the repository root and run the dependency restore script. Wait for the message **Dependencies ready for the Visual Studio solutions**.
+
+   ```powershell
+   .\legacy\Restore-LegacyDependencies.ps1
+   ```
+
+3. Open [legacy/StereoVision.sln](legacy/StereoVision.sln) in Visual Studio and select **Debug | x64** in the toolbar.
+4. In **Solution Explorer**, right-click **Automatic Reconstruction** (C#) or **Semi-Automatic Reconstruction** (VB.NET), then select **Set as Startup Project**.
+5. Select **Build > Build Solution** to build both apps. Press **F5** to run the selected app. To switch apps, stop debugging and set the other startup project.
+
+#### Choose an input
+
+In the automatic app, choose **Kamera Stereo** for live capture. Select **Tangkap Citra** to capture the pair, then **Segmentasi** to process it. To use files, choose **Buka Pasangan Citra** and select the left and right images. The picker starts in `datasets/sample/automatic`, populated from the repository's `datasets/samples/automatic` folder.
+
+The semi-automatic app processes its startup images before displaying the main window. The build copies images from the repository's `datasets/samples/semi-automatic` folder to `datasets/sample/semi-automatic` next to the executable. The app opens `kiria.jpg` and `kanana.jpg` there by default. To use another pair, set `STEREO_IMAGE_FOLDER` to a folder containing those two filenames before starting Visual Studio.
+
+The Visual Studio 2026 projects target .NET Framework 4.8. The restore script caches the 4.8 reference assemblies, Emgu CV 3.2.0.2682, OpenTK 1.1.1589.5942 and MathNet.Numerics 4.5.1 under the ignored `legacy/obj/compat` directory. Local debugging uses unsigned builds.
+
+If Visual Studio still tries to start `WindowsFormsApplication7.exe` or `WindowsApplication18.exe`, close and reopen `legacy/StereoVision.sln`, select the startup project, then choose **Build > Rebuild Solution**. The rebuilt executables are `StereoVision.Automatic.exe` and `StereoVision.SemiAutomatic.exe`. If the build reports missing reference assemblies or dependencies, rerun the restore script and rebuild. See [known issues](docs/known-issues.md) for the remaining limitations.
 
 ## Project Roadmap
 
 | Version | Description | Status |
 |---|---|---|
 | v1.0.0 | Original 2018 research implementation | Historical archive |
-| v1.1.0 | Modern development environment compatibility | Planned |
+| v1.1.0 | Modern development environment compatibility | In progress |
 | v2.0.0 | Modern computer vision and AI-based reconstruction | Planned |
 
 ## Research Integrity
