@@ -6,6 +6,11 @@ Partial Class Kamera
     <System.Diagnostics.DebuggerNonUserCode()>
     Protected Overrides Sub Dispose(ByVal disposing As Boolean)
         Try
+            If disposing Then
+                StopPreview()
+                LeftImage?.Dispose()
+                RightImage?.Dispose()
+            End If
             If disposing AndAlso components IsNot Nothing Then
                 components.Dispose()
             End If

@@ -1,4 +1,4 @@
-﻿<Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
+<Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
 Partial Class Segmentasi
     Inherits System.Windows.Forms.Form
 
@@ -366,16 +366,32 @@ Partial Class Segmentasi
         '
         'ListView1
         '
-        Me.ListView1.Location = New System.Drawing.Point(1372, 128)
+        Me.SampleSelector = New System.Windows.Forms.ComboBox()
+        Me.SampleSelector.AccessibleName = "Pilih sampel dataset"
+        Me.SampleSelector.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
+        Me.SampleSelector.Location = New System.Drawing.Point(1372, 8)
+        Me.SampleSelector.Name = "SampleSelector"
+        Me.SampleSelector.Size = New System.Drawing.Size(290, 24)
+        Me.SampleSelector.TabIndex = 39
+        Me.CameraButton = New Button()
+        Me.CameraButton.Location = New System.Drawing.Point(1672, 8)
+        Me.CameraButton.Size = New System.Drawing.Size(209, 26)
+        Me.CameraButton.Text = "Periksa dengan kamera"
+        Me.CameraButton.TabIndex = 40
+        Me.WorkflowStatus = New Label()
+        Me.WorkflowStatus.Location = New System.Drawing.Point(1372, 38)
+        Me.WorkflowStatus.Size = New System.Drawing.Size(509, 24)
+        Me.WorkflowStatus.Text = "1. Pilih sampel, folder citra, atau kamera."
+        Me.ListView1.Location = New System.Drawing.Point(1372, 185)
         Me.ListView1.Name = "ListView1"
-        Me.ListView1.Size = New System.Drawing.Size(509, 221)
+        Me.ListView1.Size = New System.Drawing.Size(509, 164)
         Me.ListView1.TabIndex = 2
         Me.ListView1.UseCompatibleStateImageBehavior = False
         '
         'Label11
         '
         Me.Label11.AutoSize = True
-        Me.Label11.Location = New System.Drawing.Point(1373, 13)
+        Me.Label11.Location = New System.Drawing.Point(1373, 69)
         Me.Label11.Name = "Label11"
         Me.Label11.Size = New System.Drawing.Size(47, 17)
         Me.Label11.TabIndex = 3
@@ -384,7 +400,7 @@ Partial Class Segmentasi
         'Label12
         '
         Me.Label12.AutoSize = True
-        Me.Label12.Location = New System.Drawing.Point(1373, 41)
+        Me.Label12.Location = New System.Drawing.Point(1373, 97)
         Me.Label12.Name = "Label12"
         Me.Label12.Size = New System.Drawing.Size(47, 17)
         Me.Label12.TabIndex = 4
@@ -393,7 +409,7 @@ Partial Class Segmentasi
         'Label13
         '
         Me.Label13.AutoSize = True
-        Me.Label13.Location = New System.Drawing.Point(1373, 71)
+        Me.Label13.Location = New System.Drawing.Point(1373, 127)
         Me.Label13.Name = "Label13"
         Me.Label13.Size = New System.Drawing.Size(47, 17)
         Me.Label13.TabIndex = 5
@@ -402,7 +418,7 @@ Partial Class Segmentasi
         'Label14
         '
         Me.Label14.AutoSize = True
-        Me.Label14.Location = New System.Drawing.Point(1371, 98)
+        Me.Label14.Location = New System.Drawing.Point(1371, 154)
         Me.Label14.Name = "Label14"
         Me.Label14.Size = New System.Drawing.Size(48, 17)
         Me.Label14.TabIndex = 6
@@ -411,7 +427,7 @@ Partial Class Segmentasi
         'Label15
         '
         Me.Label15.AutoSize = True
-        Me.Label15.Location = New System.Drawing.Point(1564, 13)
+        Me.Label15.Location = New System.Drawing.Point(1564, 69)
         Me.Label15.Name = "Label15"
         Me.Label15.Size = New System.Drawing.Size(47, 17)
         Me.Label15.TabIndex = 7
@@ -420,7 +436,7 @@ Partial Class Segmentasi
         'Label16
         '
         Me.Label16.AutoSize = True
-        Me.Label16.Location = New System.Drawing.Point(1565, 41)
+        Me.Label16.Location = New System.Drawing.Point(1565, 97)
         Me.Label16.Name = "Label16"
         Me.Label16.Size = New System.Drawing.Size(46, 17)
         Me.Label16.TabIndex = 8
@@ -429,7 +445,7 @@ Partial Class Segmentasi
         'Label17
         '
         Me.Label17.AutoSize = True
-        Me.Label17.Location = New System.Drawing.Point(1565, 71)
+        Me.Label17.Location = New System.Drawing.Point(1565, 127)
         Me.Label17.Name = "Label17"
         Me.Label17.Size = New System.Drawing.Size(49, 17)
         Me.Label17.TabIndex = 9
@@ -438,7 +454,7 @@ Partial Class Segmentasi
         'Label18
         '
         Me.Label18.AutoSize = True
-        Me.Label18.Location = New System.Drawing.Point(1563, 98)
+        Me.Label18.Location = New System.Drawing.Point(1563, 154)
         Me.Label18.Name = "Label18"
         Me.Label18.Size = New System.Drawing.Size(48, 17)
         Me.Label18.TabIndex = 10
@@ -446,7 +462,7 @@ Partial Class Segmentasi
         '
         'Button1
         '
-        Me.Button1.Location = New System.Drawing.Point(1759, 12)
+        Me.Button1.Location = New System.Drawing.Point(1759, 68)
         Me.Button1.Name = "Button1"
         Me.Button1.Size = New System.Drawing.Size(122, 110)
         Me.Button1.TabIndex = 11
@@ -457,7 +473,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox1.FormattingEnabled = True
         Me.ComboBox1.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox1.Location = New System.Drawing.Point(1426, 13)
+        Me.ComboBox1.Location = New System.Drawing.Point(1426, 69)
         Me.ComboBox1.Name = "ComboBox1"
         Me.ComboBox1.Size = New System.Drawing.Size(112, 24)
         Me.ComboBox1.TabIndex = 12
@@ -466,7 +482,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox2.FormattingEnabled = True
         Me.ComboBox2.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox2.Location = New System.Drawing.Point(1426, 38)
+        Me.ComboBox2.Location = New System.Drawing.Point(1426, 94)
         Me.ComboBox2.Name = "ComboBox2"
         Me.ComboBox2.Size = New System.Drawing.Size(112, 24)
         Me.ComboBox2.TabIndex = 13
@@ -475,7 +491,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox3.FormattingEnabled = True
         Me.ComboBox3.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox3.Location = New System.Drawing.Point(1426, 68)
+        Me.ComboBox3.Location = New System.Drawing.Point(1426, 124)
         Me.ComboBox3.Name = "ComboBox3"
         Me.ComboBox3.Size = New System.Drawing.Size(112, 24)
         Me.ComboBox3.TabIndex = 14
@@ -484,7 +500,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox4.FormattingEnabled = True
         Me.ComboBox4.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox4.Location = New System.Drawing.Point(1426, 98)
+        Me.ComboBox4.Location = New System.Drawing.Point(1426, 154)
         Me.ComboBox4.Name = "ComboBox4"
         Me.ComboBox4.Size = New System.Drawing.Size(112, 24)
         Me.ComboBox4.TabIndex = 15
@@ -493,7 +509,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox5.FormattingEnabled = True
         Me.ComboBox5.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox5.Location = New System.Drawing.Point(1617, 13)
+        Me.ComboBox5.Location = New System.Drawing.Point(1617, 69)
         Me.ComboBox5.Name = "ComboBox5"
         Me.ComboBox5.Size = New System.Drawing.Size(121, 24)
         Me.ComboBox5.TabIndex = 16
@@ -502,7 +518,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox6.FormattingEnabled = True
         Me.ComboBox6.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox6.Location = New System.Drawing.Point(1617, 41)
+        Me.ComboBox6.Location = New System.Drawing.Point(1617, 97)
         Me.ComboBox6.Name = "ComboBox6"
         Me.ComboBox6.Size = New System.Drawing.Size(121, 24)
         Me.ComboBox6.TabIndex = 17
@@ -511,7 +527,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox7.FormattingEnabled = True
         Me.ComboBox7.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox7.Location = New System.Drawing.Point(1617, 68)
+        Me.ComboBox7.Location = New System.Drawing.Point(1617, 124)
         Me.ComboBox7.Name = "ComboBox7"
         Me.ComboBox7.Size = New System.Drawing.Size(121, 24)
         Me.ComboBox7.TabIndex = 18
@@ -520,7 +536,7 @@ Partial Class Segmentasi
         '
         Me.ComboBox8.FormattingEnabled = True
         Me.ComboBox8.Items.AddRange(New Object() {"Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Pink"})
-        Me.ComboBox8.Location = New System.Drawing.Point(1617, 98)
+        Me.ComboBox8.Location = New System.Drawing.Point(1617, 154)
         Me.ComboBox8.Name = "ComboBox8"
         Me.ComboBox8.Size = New System.Drawing.Size(121, 24)
         Me.ComboBox8.TabIndex = 19
@@ -875,6 +891,9 @@ Partial Class Segmentasi
         Me.Controls.Add(Me.Label12)
         Me.Controls.Add(Me.Label11)
         Me.Controls.Add(Me.ListView1)
+        Me.Controls.Add(Me.SampleSelector)
+        Me.Controls.Add(Me.CameraButton)
+        Me.Controls.Add(Me.WorkflowStatus)
         Me.Controls.Add(Me.GroupBox2)
         Me.Controls.Add(Me.GroupBox1)
         Me.Name = "Segmentasi"
@@ -979,6 +998,9 @@ Partial Class Segmentasi
     Friend WithEvents Label30 As Label
     Friend WithEvents Button3 As Button
     Friend WithEvents NumericUpDown1 As NumericUpDown
+    Friend WithEvents SampleSelector As ComboBox
+    Friend WithEvents CameraButton As Button
+    Friend WithEvents WorkflowStatus As Label
     Friend WithEvents NumericUpDown2 As NumericUpDown
     Friend WithEvents NumericUpDown3 As NumericUpDown
     Friend WithEvents NumericUpDown4 As NumericUpDown

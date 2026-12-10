@@ -12,10 +12,12 @@ The issues are intentionally preserved in version 1.0.0 for historical and resea
 - Some dependency references point to external directories from the original development environment.
 - Camera indices and image file paths are hard-coded.
 - The 1.1.0 restore script replaces reliance on empty dependency copies and external development paths. It supplies Microsoft's .NET Framework 4.8 reference assemblies (1.0.3) for the retargeted Visual Studio 2026 projects.
+- Visual Studio's Folder View can list `StereoVision.sln` among its debug targets. Open the file through **File > Open > Project/Solution** to load the solution, then select an app or the **Both StereoVision Apps** launch profile.
 - A stale zero-byte semi-automatic executable caused a Windows launch error. The renamed projects produce fresh executables. Both clean builds launched from the repository in the Debug x64 configuration.
 - The archived ClickOnce key failed to load under Visual Studio 2026. The 1.1.0 projects disable manifest generation and signing for local execution. ClickOnce publishing requires separate signing setup.
 - The automatic project's original `HelpSegmentasi.resx` was absent. Version 1.1.0 includes a short notice in the help window in place of the missing text.
 - The semi-automatic app originally required `kiria.jpg` and `kanana.jpg` at an absolute path even for startup. Version 1.1.0 loads the pair copied from the repository dataset or from a folder set through `STEREO_IMAGE_FOLDER`.
+- Both camera workflows currently use device index 1 for the left image and 0 for the right. The mapping depends on Windows device enumeration. The semi-automatic camera handoff was checked with images in memory. Live capture still requires a test with two cameras.
 - Both solutions completed clean Debug builds with Visual Studio 2026 Community MSBuild and opened their main windows from a temporary local copy. Camera capture, 3D output, and numerical comparison with the historical implementation remain unverified. The builds still emit warnings about obsolete APIs and existing source constructs.
 
 ## Automatic Reconstruction
@@ -33,6 +35,7 @@ The issues are intentionally preserved in version 1.0.0 for historical and resea
 - Color segmentation depends heavily on threshold selection.
 - The implemented color calculations differ from conventional HSV.
 - Missing color detections may cause division-by-zero errors.
+- In the archived semi-automatic app, invalid 3D coordinates or zero reference dimensions can trigger an overflow in the size comparison. The compatibility version rejects those inputs and uses floating-point storage for the rounded measurements and percentages.
 - The displayed coordinate table may not represent the calculated 3D coordinates correctly.
 - Dimensional evaluation uses individual coordinate differences rather than general Euclidean distances.
 

@@ -1,4 +1,4 @@
-﻿namespace WindowsFormsApplication7
+namespace WindowsFormsApplication7
 {
     partial class Segmentasi
     {
@@ -151,7 +151,7 @@
             this.groupBox1.Size = new System.Drawing.Size(1074, 235);
             this.groupBox1.TabIndex = 4;
             this.groupBox1.TabStop = false;
-            this.groupBox1.Text = "Harris Interest Point";
+            this.groupBox1.Text = "1. Harris Interest Point";
             // 
             // labelharris2
             // 
@@ -330,7 +330,7 @@
             this.groupBox2.Size = new System.Drawing.Size(1074, 256);
             this.groupBox2.TabIndex = 5;
             this.groupBox2.TabStop = false;
-            this.groupBox2.Text = "Normalized Cross Correlation";
+            this.groupBox2.Text = "2. Normalized Cross Correlation";
             // 
             // labelncc1
             // 
@@ -408,7 +408,7 @@
             this.groupBox3.Size = new System.Drawing.Size(1074, 294);
             this.groupBox3.TabIndex = 6;
             this.groupBox3.TabStop = false;
-            this.groupBox3.Text = "Random Sample Consensus";
+            this.groupBox3.Text = "3. Random Sample Consensus";
             // 
             // labelransac1
             // 
@@ -492,7 +492,7 @@
             this.groupBox4.Size = new System.Drawing.Size(685, 397);
             this.groupBox4.TabIndex = 7;
             this.groupBox4.TabStop = false;
-            this.groupBox4.Text = "Rekonstruksi 3D";
+            this.groupBox4.Text = "4. Rekonstruksi 3D";
             // 
             // pictureBox5
             // 

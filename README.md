@@ -114,15 +114,19 @@ The applications were originally developed using Visual Studio 2015 and .NET Fra
    .\legacy\Restore-LegacyDependencies.ps1
    ```
 
-3. Open [legacy/StereoVision.sln](legacy/StereoVision.sln) in Visual Studio and select **Debug | x64** in the toolbar.
+3. In Visual Studio, choose **File > Open > Project/Solution** and open [legacy/StereoVision.sln](legacy/StereoVision.sln). Select **Debug | x64** in the toolbar.
 4. In **Solution Explorer**, right-click **Automatic Reconstruction** (C#) or **Semi-Automatic Reconstruction** (VB.NET), then select **Set as Startup Project**.
 5. Select **Build > Build Solution** to build both apps. Press **F5** to run the selected app. To switch apps, stop debugging and set the other startup project.
 
+To launch both apps together, select **Both StereoVision Apps** in the debug dropdown and press **F5**. The shared profile is defined in [StereoVision.slnLaunch](legacy/StereoVision.slnLaunch).
+
 #### Choose an input
 
-In the automatic app, choose **Kamera Stereo** for live capture. Select **Tangkap Citra** to capture the pair, then **Segmentasi** to process it. To use files, choose **Buka Pasangan Citra** and select the left and right images. The picker starts in `datasets/sample/automatic`, populated from the repository's `datasets/samples/automatic` folder.
+In the automatic app, choose **Kamera Stereo** for live capture. Select **Tangkap Citra** to capture the pair, then **Segmentasi** to process it. To use files, choose **Buka Pasangan Citra** and select the left and right images. The picker starts in `datasets/sample/automatic`, populated from the repository's `datasets/samples/automatic` folder. After loading a pair, follow the enabled sections in order: Harris, NCC, RANSAC, and 3D reconstruction.
 
-The semi-automatic app processes its startup images before displaying the main window. The build copies images from the repository's `datasets/samples/semi-automatic` folder to `datasets/sample/semi-automatic` next to the executable. The app opens `kiria.jpg` and `kanana.jpg` there by default. To use another pair, set `STEREO_IMAGE_FOLDER` to a folder containing those two filenames before starting Visual Studio.
+The semi-automatic app starts with the input choices. Choose **Sampel A–H** to load the sample images and fill in the point colors, baseline, dimensions, and thesis focal length. The E–H color mappings were inferred from the visible markers in the stereo pairs. For live capture, choose **Periksa dengan kamera**, then **Tangkap Citra** and **Segmentasi**. To use your own files, set `STEREO_IMAGE_FOLDER` before starting Visual Studio, place `kiria.jpg` and `kanana.jpg` in that folder, and choose **Citra dari folder**.
+
+After loading a pair, confirm the colors and choose **Hitung Koordinat**. Verify the baseline and focal length, then choose **Hitung Koordinat 3D**. You can then open **Rekonstruksi 3D** or enter the original dimensions and choose **Hitung Kemiripan Ukuran**. Camera and custom images require their own color assignments, calibration, and dimensions.
 
 The Visual Studio 2026 projects target .NET Framework 4.8. The restore script caches the 4.8 reference assemblies, Emgu CV 3.2.0.2682, OpenTK 1.1.1589.5942 and MathNet.Numerics 4.5.1 under the ignored `legacy/obj/compat` directory. Local debugging uses unsigned builds.
 

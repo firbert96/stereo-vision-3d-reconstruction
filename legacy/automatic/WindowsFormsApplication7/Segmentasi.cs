@@ -35,16 +35,50 @@ namespace WindowsFormsApplication7
         double baseline = 0;
         private readonly Bitmap leftInput;
         private readonly Bitmap rightInput;
+        private enum WorkflowStep { Input, Harris, Ncc, Ransac, Reconstruction }
+        private WorkflowStep availableStep;
 
         public Segmentasi()
         {
             InitializeComponent();
+            SetAvailableStep(WorkflowStep.Input);
         }
 
         public Segmentasi(Image leftImage, Image rightImage) : this()
         {
             leftInput = new Bitmap(leftImage);
             rightInput = new Bitmap(rightImage);
+        }
+
+        private void SetAvailableStep(WorkflowStep step)
+        {
+            availableStep = step;
+            groupBox1.Enabled = step >= WorkflowStep.Harris;
+            groupBox2.Enabled = step >= WorkflowStep.Ncc;
+            groupBox3.Enabled = step >= WorkflowStep.Ransac;
+            groupBox4.Enabled = step >= WorkflowStep.Reconstruction;
+            if (step == WorkflowStep.Harris)
+            {
+                labelsiapharris.Text = "Pilih ukuran mask, lalu pilih Hitung Harris.";
+                labelharris1.Text = "";
+                labelharris2.Text = "";
+            }
+            if (step <= WorkflowStep.Ncc)
+            {
+                labelsiapncc.Text = step == WorkflowStep.Ncc ? "Pilih ukuran mask NCC." : "Selesaikan Harris terlebih dahulu";
+                labelncc1.Text = "";
+                pictureBox3.Image = null;
+            }
+            if (step <= WorkflowStep.Ransac)
+            {
+                labelsiapransac.Text = step == WorkflowStep.Ransac ? "Siap untuk dihitung" : "Selesaikan NCC terlebih dahulu";
+                labelransac1.Text = "";
+                pictureBox4.Image = null;
+            }
+            if (step < WorkflowStep.Reconstruction)
+            {
+                pictureBox5.Image = null;
+            }
         }
         void repaint()
         {
@@ -71,6 +105,7 @@ namespace WindowsFormsApplication7
 
         private void Segmentasi_Load(object sender, EventArgs e)
         {
+            if (leftInput == null || rightInput == null) return;
             WindowState = FormWindowState.Maximized;
             numericUpDown1.Minimum = 0.045m;
             numericUpDown1.Maximum = 0.5m;
@@ -116,12 +151,28 @@ namespace WindowsFormsApplication7
             labelsiapransac.Text = "Siap untuk dihitung";
             labelsiapransac.Refresh();
             AllocConsole();
+            SetAvailableStep(WorkflowStep.Harris);
+            comboBox1.SelectedIndexChanged += (control, args) => SetAvailableStep(WorkflowStep.Harris);
+            numericUpDown1.ValueChanged += (control, args) => SetAvailableStep(WorkflowStep.Harris);
+            numericUpDown2.ValueChanged += (control, args) => SetAvailableStep(WorkflowStep.Harris);
+            comboBox2.SelectedIndexChanged += (control, args) =>
+            {
+                if (availableStep >= WorkflowStep.Ncc) SetAvailableStep(WorkflowStep.Ncc);
+            };
+            numericUpDown3.ValueChanged += RansacSettingsChanged;
+            numericUpDown4.ValueChanged += RansacSettingsChanged;
+        }
+
+        private void RansacSettingsChanged(object sender, EventArgs e)
+        {
+            if (availableStep >= WorkflowStep.Ransac) SetAvailableStep(WorkflowStep.Ransac);
         }
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool AllocConsole();
         private void button1_Click(object sender, EventArgs e)
         {
+            if (availableStep < WorkflowStep.Reconstruction) return;
             repaint();
             pictureBox5.Image = (Bitmap)bitmap.Clone();
             pictureBox5.Refresh();
@@ -634,6 +685,13 @@ namespace WindowsFormsApplication7
         }
         private void button2_Click(object sender, EventArgs e)
         {
+            if (availableStep < WorkflowStep.Harris) return;
+            SetAvailableStep(WorkflowStep.Harris);
+            if (comboBox1.SelectedItem == null)
+            {
+                MessageBox.Show(this, "Pilih ukuran mask Harris.");
+                return;
+            }
             repaint();
             pictureBox1.Image = citra_kiri;
             pictureBox1.Refresh();
@@ -1134,11 +1192,26 @@ namespace WindowsFormsApplication7
             labelharris1.Text = "Jumlah Titik Citra Kiri :" + cou1.ToString();
             labelharris1.Refresh();
             labelharris2.Text = "Jumlah Titik Citra Kanan : " + cou2.ToString();
+            if (cou1 > 0 && cou2 > 0)
+            {
+                SetAvailableStep(WorkflowStep.Ncc);
+            }
+            else
+            {
+                labelsiapharris.Text = "Tidak ada titik pada salah satu citra. Periksa pengaturan Harris.";
+            }
             labelharris2.Refresh();
         }
 
         private void button3_Click(object sender, EventArgs e)
         {
+            if (availableStep < WorkflowStep.Ncc) return;
+            SetAvailableStep(WorkflowStep.Ncc);
+            if (comboBox2.SelectedItem == null)
+            {
+                MessageBox.Show(this, "Pilih ukuran mask NCC.");
+                return;
+            }
             repaint();
             pictureBox3.Image = bitmap;
             pictureBox3.Refresh();
@@ -1354,11 +1427,26 @@ namespace WindowsFormsApplication7
             //}
             //Console.Write(Environment.NewLine + Environment.NewLine + Environment.NewLine + Environment.NewLine + Environment.NewLine + Environment.NewLine + Environment.NewLine + Environment.NewLine);
             labelsiapncc.Text = "Selesai";
+            if (count >= 5 && count <= short.MaxValue)
+            {
+                SetAvailableStep(WorkflowStep.Ransac);
+            }
+            else
+            {
+                labelsiapncc.Text = "Jumlah korespondensi di luar rentang RANSAC.";
+            }
             labelsiapncc.Refresh();
         }
 
         private void button4_Click(object sender, EventArgs e)
         {
+            if (availableStep < WorkflowStep.Ransac) return;
+            SetAvailableStep(WorkflowStep.Ransac);
+            if (numericUpDown3.Value > short.MaxValue || numericUpDown4.Value > short.MaxValue)
+            {
+                MessageBox.Show(this, "Nilai RANSAC harus paling banyak " + short.MaxValue + ".");
+                return;
+            }
             repaint();
             pictureBox4.Image = bitmap;
             pictureBox4.Refresh();
@@ -1665,6 +1753,14 @@ namespace WindowsFormsApplication7
             c1 = c1 - 1;
             labelransac1.Text = "Jumlah Looping : " + c1.ToString();
             labelransac1.Refresh();
+            if (maks_inliers >= 8)
+            {
+                SetAvailableStep(WorkflowStep.Reconstruction);
+            }
+            else
+            {
+                labelsiapransac.Text = "Perlu sedikitnya delapan pasangan inlier.";
+            }
             
         }
         private void aboutToolStripMenuItem_Click(object sender, EventArgs e)

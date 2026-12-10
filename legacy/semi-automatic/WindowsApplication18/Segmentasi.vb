@@ -1,20 +1,34 @@
-﻿Imports System.Math
+Imports System.Math
+Imports System.IO
 Public Class Segmentasi
-    'Dim bitmap_kiri As Bitmap = Kamera.PictureBox1.Image.Clone()
-    'Dim bitmap_kanan As Bitmap = Kamera.PictureBox2.Image.Clone()
+    Private Shared ReadOnly SampleFolder As String = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "sample", "semi-automatic")
+    Private ReadOnly CustomFolder As String = Environment.GetEnvironmentVariable("STEREO_IMAGE_FOLDER")
+    Private inputReady As Boolean
+    Private pointsReady As Boolean
+    Private activeSource As Integer
 
-    Dim folder As String = GetStereoImageFolder()
-    Dim id1 As String = "kiria"
-    Dim id2 As String = "kanana"
-    Dim bitmap_kiri As String = System.IO.Path.Combine(folder, id1 & ".jpg")
-    Dim bitmap_kanan As String = System.IO.Path.Combine(folder, id2 & ".jpg")
+    Private Class SamplePreset
+        Public ReadOnly Id As String
+        Public ReadOnly Dimensions As Decimal()
+        Public ReadOnly Baseline As Decimal
+        Public ReadOnly Colors As String()
 
-    Private Shared Function GetStereoImageFolder() As String
-        Dim configuredFolder = Environment.GetEnvironmentVariable("STEREO_IMAGE_FOLDER")
-        If Not String.IsNullOrWhiteSpace(configuredFolder) Then Return configuredFolder
+        Public Sub New(id As String, x As Decimal, y As Decimal, z As Decimal, baseline As Decimal, colors As String)
+            Me.Id = id
+            Me.Dimensions = {x, y, z}
+            Me.Baseline = baseline
+            Me.Colors = colors.Split(" "c)
+        End Sub
 
-        Return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "sample", "semi-automatic")
+        Public Overrides Function ToString() As String
+            Return "Sampel " & Id.ToUpperInvariant()
+        End Function
+    End Class
+
+    Private Function ColorSelectors() As ComboBox()
+        Return {ComboBox1, ComboBox2, ComboBox3, ComboBox4, ComboBox5, ComboBox6, ComboBox7, ComboBox8}
     End Function
+
     'Dim rgb_red() As Integer = {140, 250, 30, 50, 20, 70}
     'Dim rgb_orange() As Integer = {150, 230, 60, 140, 10, 50}
     'Dim rgb_yellow() As Integer = {200, 230, 200, 230, 50, 110}
@@ -338,10 +352,145 @@ Public Class Segmentasi
 
 
     Private Sub Segmentasi_Load(sender As Object, e As EventArgs) Handles MyBase.Load
-        'PictureBox_citra_kiri.Image = bitmap_kiri
-        'PictureBox_citra_kanan.Image = bitmap_kanan
-        PictureBox_citra_kiri.Image = Image.FromFile(bitmap_kiri)
-        PictureBox_citra_kanan.Image = Image.FromFile(bitmap_kanan)
+        Dim presets As SamplePreset() = {
+            New SamplePreset("a", 167, 135, 135, 150, "Pink Navy Red Purple Orange Blue Yellow Green"),
+            New SamplePreset("b", 120, 135, 55, 100, "Green Purple Navy Blue Red Yellow Pink Orange"),
+            New SamplePreset("c", 135, 167, 135, 120, "Orange Pink Purple Green Blue Navy Red Yellow"),
+            New SamplePreset("d", 135, 135, 167, 200, "Navy Orange Blue Green Purple Pink Yellow Red"),
+            New SamplePreset("e", 100, 100, 100, 200, "Red Green Navy Pink Purple Blue Yellow Orange"),
+            New SamplePreset("f", 200, 200, 200, 250, "Red Yellow Green Blue Orange Navy Pink Purple"),
+            New SamplePreset("g", 200, 200, 200, 300, "Red Yellow Green Blue Orange Navy Pink Purple"),
+            New SamplePreset("h", 100, 100, 100, 150, "Red Green Navy Pink Purple Blue Yellow Orange")
+        }
+        SampleSelector.Items.Add("Pilih sumber citra")
+        For Each preset In presets
+            If File.Exists(Path.Combine(SampleFolder, "kiri" & preset.Id & ".jpg")) AndAlso
+               File.Exists(Path.Combine(SampleFolder, "kanan" & preset.Id & ".jpg")) Then
+                SampleSelector.Items.Add(preset)
+            End If
+        Next
+        If Not String.IsNullOrWhiteSpace(CustomFolder) Then SampleSelector.Items.Add("Citra dari folder")
+        SampleSelector.SelectedIndex = 0
+        For Each selector In ColorSelectors()
+            AddHandler selector.SelectedIndexChanged, Sub() InvalidatePoints()
+        Next
+        For Each setting In {NumericUpDown1, NumericUpDown2}
+            AddHandler setting.ValueChanged, Sub() InvalidateReconstruction()
+        Next
+        For Each setting In {NumericUpDown3, NumericUpDown4, NumericUpDown5}
+            AddHandler setting.ValueChanged, Sub()
+                                                 ListView3.Items.Clear()
+                                                 UpdateWorkflow()
+                                             End Sub
+        Next
+        UpdateWorkflow()
+    End Sub
+
+    Private Sub SampleSelector_SelectionChangeCommitted(sender As Object, e As EventArgs) Handles SampleSelector.SelectionChangeCommitted
+        Dim selection = SampleSelector.SelectedIndex
+        If selection = 0 Then
+            SampleSelector.SelectedIndex = activeSource
+            Return
+        End If
+        Dim preset = TryCast(SampleSelector.SelectedItem, SamplePreset)
+        Dim source = If(preset Is Nothing, CustomFolder, SampleFolder)
+        Dim id = If(preset Is Nothing, "a", preset.Id)
+        Try
+            Using left = Image.FromFile(Path.Combine(source, "kiri" & id & ".jpg")),
+                  right = Image.FromFile(Path.Combine(source, "kanan" & id & ".jpg"))
+                If left.Size <> right.Size Then
+                    MessageBox.Show(Me, "Ukuran citra kiri dan kanan harus sama.")
+                    SampleSelector.SelectedIndex = activeSource
+                    Return
+                End If
+                ApplyStereoPair(left, right, preset)
+                activeSource = selection
+            End Using
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is ArgumentException OrElse
+                                   TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is OutOfMemoryException
+            SampleSelector.SelectedIndex = activeSource
+            MessageBox.Show(Me, "Pasangan citra tidak dapat dibuka.")
+        End Try
+    End Sub
+
+    Private Sub CameraButton_Click(sender As Object, e As EventArgs) Handles CameraButton.Click
+        Using camera As New Kamera()
+            If camera.ShowDialog(Me) <> DialogResult.OK Then Return
+            ApplyStereoPair(camera.LeftImage, camera.RightImage, Nothing)
+        End Using
+        activeSource = 0
+        SampleSelector.SelectedIndex = 0
+    End Sub
+
+    Private Sub ApplyStereoPair(left As Image, right As Image, preset As SamplePreset)
+        inputReady = False
+        InvalidatePoints()
+        Dim selectors = ColorSelectors()
+        For i = 0 To selectors.Length - 1
+            selectors(i).SelectedIndex = If(preset Is Nothing, -1, selectors(i).Items.IndexOf(preset.Colors(i)))
+        Next
+        NumericUpDown1.Value = If(preset Is Nothing, 0D, preset.Baseline)
+        NumericUpDown2.Value = If(preset Is Nothing, 0D, 1086.35D)
+        NumericUpDown3.Value = If(preset Is Nothing, 0D, preset.Dimensions(0))
+        NumericUpDown4.Value = If(preset Is Nothing, 0D, preset.Dimensions(1))
+        NumericUpDown5.Value = If(preset Is Nothing, 0D, preset.Dimensions(2))
+        LoadStereoPair(left, right)
+        inputReady = True
+        UpdateWorkflow()
+    End Sub
+
+    Private Sub InvalidatePoints()
+        pointsReady = False
+        ListView1.Items.Clear()
+        InvalidateReconstruction()
+    End Sub
+
+    Private Sub InvalidateReconstruction()
+        reconstructionReady = False
+        ListView2.Items.Clear()
+        ListView3.Items.Clear()
+        Dim viewer = Application.OpenForms.OfType(Of Rekonstruksi_3d)().FirstOrDefault()
+        If viewer IsNot Nothing Then viewer.Close()
+        UpdateWorkflow()
+    End Sub
+
+    Private Sub UpdateWorkflow()
+        For Each selector In ColorSelectors()
+            selector.Enabled = inputReady
+        Next
+        Button1.Enabled = inputReady AndAlso ColorSelectors().All(Function(selector) selector.SelectedIndex >= 0)
+        NumericUpDown1.Enabled = pointsReady
+        NumericUpDown2.Enabled = pointsReady
+        Button2.Enabled = pointsReady AndAlso NumericUpDown1.Value > 0 AndAlso NumericUpDown2.Value > 0
+        Button3.Enabled = reconstructionReady
+        For Each dimension In {NumericUpDown3, NumericUpDown4, NumericUpDown5}
+            dimension.Enabled = reconstructionReady
+        Next
+        Button4.Enabled = reconstructionReady AndAlso NumericUpDown3.Value > 0 AndAlso NumericUpDown4.Value > 0 AndAlso NumericUpDown5.Value > 0
+        If Not inputReady Then
+            WorkflowStatus.Text = "1. Pilih sampel, folder citra, atau kamera."
+        ElseIf Not pointsReady Then
+            WorkflowStatus.Text = "2. Periksa warna titik A-H, lalu pilih Hitung Koordinat."
+        ElseIf Not reconstructionReady Then
+            WorkflowStatus.Text = "3. Periksa baseline dan fokus, lalu pilih Hitung Koordinat 3D."
+        Else
+            WorkflowStatus.Text = "4. Buka Rekonstruksi 3D atau hitung kemiripan ukuran."
+        End If
+    End Sub
+
+    Private Sub LoadStereoPair(left As Image, right As Image)
+        For Each totals In {nxy_red, nxy_orange, nxy_yellow, nxy_green, nxy_blue, nxy_navy, nxy_purple, nxy_pink}
+            Array.Clear(totals, 0, totals.Length)
+        Next
+        For Each preview In {PictureBox_citra_kiri, PictureBox_citra_kanan, PictureBox1, PictureBox2, PictureBox3,
+                            PictureBox4, PictureBox5, PictureBox6, PictureBox7, PictureBox8, PictureBox9, PictureBox10,
+                            PictureBox11, PictureBox12, PictureBox13, PictureBox14, PictureBox15, PictureBox16, PictureBox17, PictureBox18}
+            Dim previous = preview.Image
+            preview.Image = Nothing
+            If previous IsNot Nothing Then previous.Dispose()
+        Next
+        PictureBox_citra_kiri.Image = New Bitmap(left)
+        PictureBox_citra_kanan.Image = New Bitmap(right)
         Dim bitmap As Bitmap = PictureBox_citra_kiri.Image.Clone()
         Dim bitmap_red As Bitmap = PictureBox_citra_kiri.Image.Clone()
         Dim bitmap_orange As Bitmap = PictureBox_citra_kiri.Image.Clone()
@@ -680,79 +829,79 @@ Public Class Segmentasi
             For j As Integer = 0 To bitmap.Height - 1
                 'kiri
                 color = bitmap.GetPixel(i, j)
-                resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                resultcolor = color.FromArgb(color.R, color.G, color.B)
                 hue = resultcolor.GetHue()
                 sat = resultcolor.GetSaturation()
                 bri = resultcolor.GetBrightness()
-                bitmap.SetPixel(i, j, Color.Black)
-                bitmap_red.SetPixel(i, j, Color.Black)
-                bitmap_orange.SetPixel(i, j, Color.Black)
-                bitmap_yellow.SetPixel(i, j, Color.Black)
-                bitmap_green.SetPixel(i, j, Color.Black)
-                bitmap_blue.SetPixel(i, j, Color.Black)
-                bitmap_navy.SetPixel(i, j, Color.Black)
-                bitmap_purple.SetPixel(i, j, Color.Black)
-                bitmap_pink.SetPixel(i, j, Color.Black)
+                bitmap.SetPixel(i, j, color.Black)
+                bitmap_red.SetPixel(i, j, color.Black)
+                bitmap_orange.SetPixel(i, j, color.Black)
+                bitmap_yellow.SetPixel(i, j, color.Black)
+                bitmap_green.SetPixel(i, j, color.Black)
+                bitmap_blue.SetPixel(i, j, color.Black)
+                bitmap_navy.SetPixel(i, j, color.Black)
+                bitmap_purple.SetPixel(i, j, color.Black)
+                bitmap_pink.SetPixel(i, j, color.Black)
 
                 If rule_red_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Red)
-                    bitmap_red.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Red)
+                    bitmap_red.SetPixel(i, j, color.White)
                     nxy_red(0) += 1
                     nxy_red(1) += i
                     nxy_red(2) += j
                 End If
 
                 If rule_orange_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Orange)
-                    bitmap_orange.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Orange)
+                    bitmap_orange.SetPixel(i, j, color.White)
                     nxy_orange(0) += 1
                     nxy_orange(1) += i
                     nxy_orange(2) += j
                 End If
 
                 If rule_yellow_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Yellow)
-                    bitmap_yellow.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Yellow)
+                    bitmap_yellow.SetPixel(i, j, color.White)
                     nxy_yellow(0) += 1
                     nxy_yellow(1) += i
                     nxy_yellow(2) += j
                 End If
 
                 If rule_green_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Green)
-                    bitmap_green.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Green)
+                    bitmap_green.SetPixel(i, j, color.White)
                     nxy_green(0) += 1
                     nxy_green(1) += i
                     nxy_green(2) += j
                 End If
 
                 If rule_blue_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Blue)
-                    bitmap_blue.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Blue)
+                    bitmap_blue.SetPixel(i, j, color.White)
                     nxy_blue(0) += 1
                     nxy_blue(1) += i
                     nxy_blue(2) += j
                 End If
 
                 If rule_navy_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Navy)
-                    bitmap_navy.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Navy)
+                    bitmap_navy.SetPixel(i, j, color.White)
                     nxy_navy(0) += 1
                     nxy_navy(1) += i
                     nxy_navy(2) += j
                 End If
 
                 If rule_purple_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Purple)
-                    bitmap_purple.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Purple)
+                    bitmap_purple.SetPixel(i, j, color.White)
                     nxy_purple(0) += 1
                     nxy_purple(1) += i
                     nxy_purple(2) += j
                 End If
 
                 If rule_pink_rgb_and_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                    bitmap.SetPixel(i, j, Color.Pink)
-                    bitmap_pink.SetPixel(i, j, Color.White)
+                    bitmap.SetPixel(i, j, color.Pink)
+                    bitmap_pink.SetPixel(i, j, color.White)
                     nxy_pink(0) += 1
                     nxy_pink(1) += i
                     nxy_pink(2) += j
@@ -760,64 +909,64 @@ Public Class Segmentasi
 
                 'kanan
                 color1 = bitmap1.GetPixel(i, j)
-                resultcolor1 = Color.FromArgb(color1.R, color1.G, color1.B)
+                resultcolor1 = color.FromArgb(color1.R, color1.G, color1.B)
                 hue1 = resultcolor1.GetHue()
                 sat1 = resultcolor1.GetSaturation()
                 bri1 = resultcolor1.GetBrightness()
-                bitmap1.SetPixel(i, j, Color.Black)
-                bitmap_red1.SetPixel(i, j, Color.Black)
-                bitmap_orange1.SetPixel(i, j, Color.Black)
-                bitmap_yellow1.SetPixel(i, j, Color.Black)
-                bitmap_green1.SetPixel(i, j, Color.Black)
-                bitmap_blue1.SetPixel(i, j, Color.Black)
-                bitmap_navy1.SetPixel(i, j, Color.Black)
-                bitmap_purple1.SetPixel(i, j, Color.Black)
-                bitmap_pink1.SetPixel(i, j, Color.Black)
+                bitmap1.SetPixel(i, j, color.Black)
+                bitmap_red1.SetPixel(i, j, color.Black)
+                bitmap_orange1.SetPixel(i, j, color.Black)
+                bitmap_yellow1.SetPixel(i, j, color.Black)
+                bitmap_green1.SetPixel(i, j, color.Black)
+                bitmap_blue1.SetPixel(i, j, color.Black)
+                bitmap_navy1.SetPixel(i, j, color.Black)
+                bitmap_purple1.SetPixel(i, j, color.Black)
+                bitmap_pink1.SetPixel(i, j, color.Black)
                 If rule_red_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_red1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Red)
+                    bitmap_red1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Red)
                     nxy_red(3) += 1
                     nxy_red(4) += i
                     nxy_red(5) += j
                 ElseIf rule_orange_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_orange1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Orange)
+                    bitmap_orange1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Orange)
                     nxy_orange(3) += 1
                     nxy_orange(4) += i
                     nxy_orange(5) += j
                 ElseIf rule_yellow_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_yellow1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Yellow)
+                    bitmap_yellow1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Yellow)
                     nxy_yellow(3) += 1
                     nxy_yellow(4) += i
                     nxy_yellow(5) += j
                 ElseIf rule_green_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_green1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Green)
+                    bitmap_green1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Green)
                     nxy_green(3) += 1
                     nxy_green(4) += i
                     nxy_green(5) += j
                 ElseIf rule_blue_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_blue1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Blue)
+                    bitmap_blue1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Blue)
                     nxy_blue(3) += 1
                     nxy_blue(4) += i
                     nxy_blue(5) += j
                 ElseIf rule_navy_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_navy1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Navy)
+                    bitmap_navy1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Navy)
                     nxy_navy(3) += 1
                     nxy_navy(4) += i
                     nxy_navy(5) += j
                 ElseIf rule_purple_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_purple1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Purple)
+                    bitmap_purple1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Purple)
                     nxy_purple(3) += 1
                     nxy_purple(4) += i
                     nxy_purple(5) += j
                 ElseIf rule_pink_rgb_and_hsb(color1.R, color1.G, color1.B, hue1, sat1, bri1) = True Then
-                    bitmap_pink1.SetPixel(i, j, Color.White)
-                    bitmap1.SetPixel(i, j, Color.Pink)
+                    bitmap_pink1.SetPixel(i, j, color.White)
+                    bitmap1.SetPixel(i, j, color.Pink)
                     nxy_pink(3) += 1
                     nxy_pink(4) += i
                     nxy_pink(5) += j
@@ -830,13 +979,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_red_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Red)
-                        bitmap_red.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Red)
+                        bitmap_red.SetPixel(i, j, color.White)
                         nxy_red(0) += 1
                         nxy_red(1) += i
                         nxy_red(2) += j
@@ -849,13 +998,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_orange_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Orange)
-                        bitmap_orange.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Orange)
+                        bitmap_orange.SetPixel(i, j, color.White)
                         nxy_orange(0) += 1
                         nxy_orange(1) += i
                         nxy_orange(2) += j
@@ -868,13 +1017,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_yellow_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Yellow)
-                        bitmap_yellow.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Yellow)
+                        bitmap_yellow.SetPixel(i, j, color.White)
                         nxy_yellow(0) += 1
                         nxy_yellow(1) += i
                         nxy_yellow(2) += j
@@ -887,13 +1036,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_green_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Green)
-                        bitmap_green.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Green)
+                        bitmap_green.SetPixel(i, j, color.White)
                         nxy_green(0) += 1
                         nxy_green(1) += i
                         nxy_green(2) += j
@@ -906,13 +1055,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_blue_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Blue)
-                        bitmap_blue.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Blue)
+                        bitmap_blue.SetPixel(i, j, color.White)
                         nxy_blue(0) += 1
                         nxy_blue(1) += i
                         nxy_blue(2) += j
@@ -925,13 +1074,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_navy_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Navy)
-                        bitmap_navy.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Navy)
+                        bitmap_navy.SetPixel(i, j, color.White)
                         nxy_navy(0) += 1
                         nxy_navy(1) += i
                         nxy_navy(2) += j
@@ -944,13 +1093,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_purple_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Purple)
-                        bitmap_purple.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Purple)
+                        bitmap_purple.SetPixel(i, j, color.White)
                         nxy_purple(0) += 1
                         nxy_purple(1) += i
                         nxy_purple(2) += j
@@ -963,13 +1112,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue = resultcolor.GetHue()
                     sat = resultcolor.GetSaturation()
                     bri = resultcolor.GetBrightness()
                     If rule_pink_rgb_or_hsb(color.R, color.G, color.B, hue, sat, bri) = True Then
-                        bitmap.SetPixel(i, j, Color.Pink)
-                        bitmap_pink.SetPixel(i, j, Color.White)
+                        bitmap.SetPixel(i, j, color.Pink)
+                        bitmap_pink.SetPixel(i, j, color.White)
                         nxy_pink(0) += 1
                         nxy_pink(1) += i
                         nxy_pink(2) += j
@@ -984,13 +1133,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_red_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Red)
-                        bitmap_red1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Red)
+                        bitmap_red1.SetPixel(i, j, color.White)
                         nxy_red(3) += 1
                         nxy_red(4) += i
                         nxy_red(5) += j
@@ -1003,13 +1152,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_orange_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Orange)
-                        bitmap_orange1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Orange)
+                        bitmap_orange1.SetPixel(i, j, color.White)
                         nxy_orange(3) += 1
                         nxy_orange(4) += i
                         nxy_orange(5) += j
@@ -1022,13 +1171,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_yellow_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Yellow)
-                        bitmap_yellow1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Yellow)
+                        bitmap_yellow1.SetPixel(i, j, color.White)
                         nxy_yellow(3) += 1
                         nxy_yellow(4) += i
                         nxy_yellow(5) += j
@@ -1041,13 +1190,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_green_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Green)
-                        bitmap_green1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Green)
+                        bitmap_green1.SetPixel(i, j, color.White)
                         nxy_green(3) += 1
                         nxy_green(4) += i
                         nxy_green(5) += j
@@ -1060,13 +1209,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_blue_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Blue)
-                        bitmap_blue1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Blue)
+                        bitmap_blue1.SetPixel(i, j, color.White)
                         nxy_blue(3) += 1
                         nxy_blue(4) += i
                         nxy_blue(5) += j
@@ -1079,13 +1228,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_navy_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Navy)
-                        bitmap_navy1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Navy)
+                        bitmap_navy1.SetPixel(i, j, color.White)
                         nxy_navy(3) += 1
                         nxy_navy(4) += i
                         nxy_navy(5) += j
@@ -1098,13 +1247,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_purple_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Purple)
-                        bitmap_purple1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Purple)
+                        bitmap_purple1.SetPixel(i, j, color.White)
                         nxy_purple(3) += 1
                         nxy_purple(4) += i
                         nxy_purple(5) += j
@@ -1117,13 +1266,13 @@ Public Class Segmentasi
             For i As Integer = 0 To bitmap.Width - 1
                 For j As Integer = 0 To bitmap.Height - 1
                     color = bitmap1_clone.GetPixel(i, j)
-                    resultcolor = Color.FromArgb(color.R, color.G, color.B)
+                    resultcolor = color.FromArgb(color.R, color.G, color.B)
                     hue1 = resultcolor.GetHue()
                     sat1 = resultcolor.GetSaturation()
                     bri1 = resultcolor.GetBrightness()
                     If rule_pink_rgb_or_hsb(color.R, color.G, color.B, hue1, sat1, bri1) = True Then
-                        bitmap1.SetPixel(i, j, Color.Pink)
-                        bitmap_pink1.SetPixel(i, j, Color.White)
+                        bitmap1.SetPixel(i, j, color.Pink)
+                        bitmap_pink1.SetPixel(i, j, color.White)
                         nxy_pink(3) += 1
                         nxy_pink(4) += i
                         nxy_pink(5) += j
@@ -1154,54 +1303,46 @@ Public Class Segmentasi
         PictureBox17.Image = bitmap_purple1
         PictureBox18.Image = bitmap_pink1
     End Sub
-    Sub selecteditem(ByRef items As Object, ByRef x As Integer, ByRef y As Integer, ByRef x1 As Integer, ByRef y1 As Integer)
-        If items = "Red" Then
-            x = nxy_red(1) / nxy_red(0)
-            y = nxy_red(2) / nxy_red(0)
-            x1 = nxy_red(4) / nxy_red(3)
-            y1 = nxy_red(5) / nxy_red(3)
-        ElseIf items = "Orange" Then
-            x = nxy_orange(1) / nxy_orange(0)
-            y = nxy_orange(2) / nxy_orange(0)
-            x1 = nxy_orange(4) / nxy_orange(3)
-            y1 = nxy_orange(5) / nxy_orange(3)
-        ElseIf items = "Yellow" Then
-            x = nxy_yellow(1) / nxy_yellow(0)
-            y = nxy_yellow(2) / nxy_yellow(0)
-            x1 = nxy_yellow(4) / nxy_yellow(3)
-            y1 = nxy_yellow(5) / nxy_yellow(3)
-        ElseIf items = "Green" Then
-            x = nxy_green(1) / nxy_green(0)
-            y = nxy_green(2) / nxy_green(0)
-            x1 = nxy_green(4) / nxy_green(3)
-            y1 = nxy_green(5) / nxy_green(3)
-        ElseIf items = "Blue" Then
-            x = nxy_blue(1) / nxy_blue(0)
-            y = nxy_blue(2) / nxy_blue(0)
-            x1 = nxy_blue(4) / nxy_blue(3)
-            y1 = nxy_blue(5) / nxy_blue(3)
-        ElseIf items = "Navy" Then
-            x = nxy_navy(1) / nxy_navy(0)
-            y = nxy_navy(2) / nxy_navy(0)
-            x1 = nxy_navy(4) / nxy_navy(3)
-            y1 = nxy_navy(5) / nxy_navy(3)
-        ElseIf items = "Purple" Then
-            x = nxy_purple(1) / nxy_purple(0)
-            y = nxy_purple(2) / nxy_purple(0)
-            x1 = nxy_purple(4) / nxy_purple(3)
-            y1 = nxy_purple(5) / nxy_purple(3)
-        ElseIf items = "Pink" Then
-            x = nxy_pink(1) / nxy_pink(0)
-            y = nxy_pink(2) / nxy_pink(0)
-            x1 = nxy_pink(4) / nxy_pink(3)
-            y1 = nxy_pink(5) / nxy_pink(3)
-        End If
-    End Sub
+    Private Function ColorTotals(color As String) As Integer()
+        Select Case color
+            Case "Red" : Return nxy_red
+            Case "Orange" : Return nxy_orange
+            Case "Yellow" : Return nxy_yellow
+            Case "Green" : Return nxy_green
+            Case "Blue" : Return nxy_blue
+            Case "Navy" : Return nxy_navy
+            Case "Purple" : Return nxy_purple
+            Case "Pink" : Return nxy_pink
+            Case Else : Return Nothing
+        End Select
+    End Function
 
     Private Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
+        If Not inputReady Then Return
+        InvalidatePoints()
+        Dim selectors = ColorSelectors()
+        For i = 0 To selectors.Length - 1
+            Dim color = TryCast(selectors(i).SelectedItem, String)
+            Dim totals = ColorTotals(color)
+            If totals Is Nothing Then
+                MessageBox.Show(Me, "Pilih warna untuk titik " & ChrW(65 + i) & ".")
+                Return
+            End If
+            If totals(0) = 0 OrElse totals(3) = 0 Then
+                MessageBox.Show(Me, "Warna " & color & " untuk titik " & ChrW(65 + i) & " tidak terdeteksi pada kedua citra.")
+                Return
+            End If
+            x(i) = totals(1) / totals(0)
+            y(i) = totals(2) / totals(0)
+            x1(i) = totals(4) / totals(3)
+            y1(i) = totals(5) / totals(3)
+        Next
+        pointsReady = True
+        UpdateWorkflow()
         ListView1.GridLines = True
         ListView1.View = View.Details
         ListView1.AllowColumnReorder = True
+        ListView1.Columns.Clear()
         ListView1.Columns.Add("Titik", 75)
         ListView1.Columns.Add("x citra kiri", 75)
         ListView1.Columns.Add("y citra kiri", 75)
@@ -1216,15 +1357,6 @@ Public Class Segmentasi
         Dim F5 As New ListViewItem("Titik F", 5)
         Dim G6 As New ListViewItem("Titik G", 6)
         Dim H7 As New ListViewItem("Titik H", 7)
-
-        selecteditem(ComboBox1.SelectedItem, x(0), y(0), x1(0), y1(0))
-        selecteditem(ComboBox2.SelectedItem, x(1), y(1), x1(1), y1(1))
-        selecteditem(ComboBox3.SelectedItem, x(2), y(2), x1(2), y1(2))
-        selecteditem(ComboBox4.SelectedItem, x(3), y(3), x1(3), y1(3))
-        selecteditem(ComboBox5.SelectedItem, x(4), y(4), x1(4), y1(4))
-        selecteditem(ComboBox6.SelectedItem, x(5), y(5), x1(5), y1(5))
-        selecteditem(ComboBox7.SelectedItem, x(6), y(6), x1(6), y1(6))
-        selecteditem(ComboBox8.SelectedItem, x(7), y(7), x1(7), y1(7))
 
         A0.SubItems.Add(x(0))
         A0.SubItems.Add(y(0))
@@ -1263,10 +1395,33 @@ Public Class Segmentasi
         Me.Controls.Add(ListView1)
     End Sub
 
+    Private reconstructionReady As Boolean
+
     Private Sub Button2_Click(sender As Object, e As EventArgs) Handles Button2.Click
+        InvalidateReconstruction()
+        If Not pointsReady Then
+            MessageBox.Show(Me, "Pilih Hitung Koordinat terlebih dahulu.")
+            Return
+        End If
+        Dim baseline As Single = CSng(NumericUpDown1.Value)
+        Dim fokus As Single = CSng(NumericUpDown2.Value)
+        If baseline <= 0 OrElse fokus <= 0 Then
+            MessageBox.Show(Me, "Jarak antarkamera dan panjang fokus harus lebih dari nol.")
+            Return
+        End If
+
+        For i As Integer = 0 To 7
+            Dim disparity = x(i) - x1(i)
+            If disparity = 0 OrElse Double.IsNaN(disparity) OrElse Double.IsInfinity(disparity) Then
+                MessageBox.Show(Me, "Disparitas titik " & ChrW(65 + i) & " tidak valid. Periksa pasangan citra dan hasil segmentasi.")
+                Return
+            End If
+        Next
+
         ListView2.GridLines = True
         ListView2.View = View.Details
         ListView2.AllowColumnReorder = True
+        ListView2.Columns.Clear()
         ListView2.Columns.Add("Titik", 75)
         ListView2.Columns.Add("X", 50)
         ListView2.Columns.Add("Y", 50)
@@ -1283,10 +1438,6 @@ Public Class Segmentasi
 
         Dim temp As New ListViewItem
 
-        Dim baseline As Single
-        Dim fokus As Single
-        Single.TryParse(NumericUpDown1.Text, baseline)
-        Single.TryParse(NumericUpDown2.Text, fokus)
         'isi pakai koma
         'MessageBox.Show(baseline.ToString() + " " + fokus.ToString())
         ''Dim baseline As Single = 200
@@ -1320,28 +1471,45 @@ Public Class Segmentasi
             temp.SubItems.Add(x(i))
             Y_3d(i) = Round(y(i) * Z_3d(i) / fokus, 3)
             temp.SubItems.Add(y(i))
+            If {X_3d(i), Y_3d(i), Z_3d(i)}.Any(Function(value) Single.IsNaN(value) OrElse Single.IsInfinity(value)) Then
+                MessageBox.Show(Me, "Koordinat 3D titik " & ChrW(65 + i) & " tidak valid. Periksa hasil segmentasi.")
+                Return
+            End If
         Next
         ListView2.Items.Clear()
         ListView2.Items.AddRange(New ListViewItem() {A0, B1, C2, D3, E4, F5, G6, H7})
         Me.Controls.Add(ListView2)
+        reconstructionReady = True
+        UpdateWorkflow()
 
     End Sub
 
     Private Sub Button3_Click(sender As Object, e As EventArgs) Handles Button3.Click
+        If Not reconstructionReady Then
+            MessageBox.Show(Me, "Hitung koordinat 3D yang valid terlebih dahulu.")
+            Return
+        End If
         Rekonstruksi_3d.Show()
     End Sub
 
     Private Sub Button4_Click(sender As Object, e As EventArgs) Handles Button4.Click
-        Dim xOriginal As Integer
-        Dim yOriginal As Integer
-        Dim zOriginal As Integer
-        Integer.TryParse(NumericUpDown3.Text, xOriginal)
-        Integer.TryParse(NumericUpDown4.Text, yOriginal)
-        Integer.TryParse(NumericUpDown5.Text, zOriginal)
+        ListView3.Items.Clear()
+        If Not reconstructionReady Then
+            MessageBox.Show(Me, "Hitung koordinat 3D yang valid terlebih dahulu.")
+            Return
+        End If
+        Dim xOriginal As Double = CDbl(NumericUpDown3.Value)
+        Dim yOriginal As Double = CDbl(NumericUpDown4.Value)
+        Dim zOriginal As Double = CDbl(NumericUpDown5.Value)
+        If xOriginal <= 0 OrElse yOriginal <= 0 OrElse zOriginal <= 0 Then
+            MessageBox.Show(Me, "Masukkan ukuran asli X, Y, dan Z yang lebih dari nol.")
+            Return
+        End If
         'MessageBox.Show(xOriginal.ToString() + " " + yOriginal.ToString() + " " + zOriginal.ToString())
         ListView3.GridLines = True
         ListView3.View = View.Details
         ListView3.AllowColumnReorder = True
+        ListView3.Columns.Clear()
         ListView3.Columns.Add("Rusuk", 75)
         ListView3.Columns.Add("Ukuran Asli", 75)
         ListView3.Columns.Add("Ukuran Rekonstruksi", 100)
@@ -1361,31 +1529,31 @@ Public Class Segmentasi
         Dim EH As New ListViewItem("Rusuk EH", 11)
         Dim rata2error As New ListViewItem("Rata-rata Error", 12)
 
-        Dim rusuk_ab As Integer = Abs(X_3d(0) - X_3d(1))
-        Dim rusuk_ef As Integer = Abs(X_3d(4) - X_3d(5))
-        Dim rusuk_gh As Integer = Abs(X_3d(6) - X_3d(7))
-        Dim rusuk_cd As Integer = Abs(X_3d(2) - X_3d(3))
-        Dim rusuk_ae As Integer = Abs(Y_3d(0) - Y_3d(4))
-        Dim rusuk_bf As Integer = Abs(Y_3d(1) - Y_3d(5))
-        Dim rusuk_cg As Integer = Abs(Y_3d(2) - Y_3d(6))
-        Dim rusuk_dh As Integer = Abs(Y_3d(3) - Y_3d(7))
-        Dim rusuk_ad As Integer = Abs(Z_3d(0) - Z_3d(3))
-        Dim rusuk_bc As Integer = Abs(Z_3d(1) - Z_3d(2))
-        Dim rusuk_fg As Integer = Abs(Z_3d(5) - Z_3d(6))
-        Dim rusuk_eh As Integer = Abs(Z_3d(4) - Z_3d(7))
+        Dim rusuk_ab As Double = Round(Abs(CDbl(X_3d(0)) - X_3d(1)))
+        Dim rusuk_ef As Double = Round(Abs(CDbl(X_3d(4)) - X_3d(5)))
+        Dim rusuk_gh As Double = Round(Abs(CDbl(X_3d(6)) - X_3d(7)))
+        Dim rusuk_cd As Double = Round(Abs(CDbl(X_3d(2)) - X_3d(3)))
+        Dim rusuk_ae As Double = Round(Abs(CDbl(Y_3d(0)) - Y_3d(4)))
+        Dim rusuk_bf As Double = Round(Abs(CDbl(Y_3d(1)) - Y_3d(5)))
+        Dim rusuk_cg As Double = Round(Abs(CDbl(Y_3d(2)) - Y_3d(6)))
+        Dim rusuk_dh As Double = Round(Abs(CDbl(Y_3d(3)) - Y_3d(7)))
+        Dim rusuk_ad As Double = Round(Abs(CDbl(Z_3d(0)) - Z_3d(3)))
+        Dim rusuk_bc As Double = Round(Abs(CDbl(Z_3d(1)) - Z_3d(2)))
+        Dim rusuk_fg As Double = Round(Abs(CDbl(Z_3d(5)) - Z_3d(6)))
+        Dim rusuk_eh As Double = Round(Abs(CDbl(Z_3d(4)) - Z_3d(7)))
 
-        Dim error_ab As Integer = Abs((rusuk_ab - xOriginal) * 100 / xOriginal)
-        Dim error_ef As Integer = Abs((rusuk_ef - xOriginal) * 100 / xOriginal)
-        Dim error_gh As Integer = Abs((rusuk_gh - xOriginal) * 100 / xOriginal)
-        Dim error_cd As Integer = Abs((rusuk_cd - xOriginal) * 100 / xOriginal)
-        Dim error_ae As Integer = Abs((rusuk_ae - yOriginal) * 100 / yOriginal)
-        Dim error_bf As Integer = Abs((rusuk_bf - yOriginal) * 100 / yOriginal)
-        Dim error_cg As Integer = Abs((rusuk_cg - yOriginal) * 100 / yOriginal)
-        Dim error_dh As Integer = Abs((rusuk_dh - yOriginal) * 100 / yOriginal)
-        Dim error_ad As Integer = Abs((rusuk_ad - zOriginal) * 100 / zOriginal)
-        Dim error_bc As Integer = Abs((rusuk_bc - zOriginal) * 100 / zOriginal)
-        Dim error_fg As Integer = Abs((rusuk_fg - zOriginal) * 100 / zOriginal)
-        Dim error_eh As Integer = Abs((rusuk_eh - zOriginal) * 100 / zOriginal)
+        Dim error_ab As Double = Round(Abs((rusuk_ab - xOriginal) * 100 / xOriginal))
+        Dim error_ef As Double = Round(Abs((rusuk_ef - xOriginal) * 100 / xOriginal))
+        Dim error_gh As Double = Round(Abs((rusuk_gh - xOriginal) * 100 / xOriginal))
+        Dim error_cd As Double = Round(Abs((rusuk_cd - xOriginal) * 100 / xOriginal))
+        Dim error_ae As Double = Round(Abs((rusuk_ae - yOriginal) * 100 / yOriginal))
+        Dim error_bf As Double = Round(Abs((rusuk_bf - yOriginal) * 100 / yOriginal))
+        Dim error_cg As Double = Round(Abs((rusuk_cg - yOriginal) * 100 / yOriginal))
+        Dim error_dh As Double = Round(Abs((rusuk_dh - yOriginal) * 100 / yOriginal))
+        Dim error_ad As Double = Round(Abs((rusuk_ad - zOriginal) * 100 / zOriginal))
+        Dim error_bc As Double = Round(Abs((rusuk_bc - zOriginal) * 100 / zOriginal))
+        Dim error_fg As Double = Round(Abs((rusuk_fg - zOriginal) * 100 / zOriginal))
+        Dim error_eh As Double = Round(Abs((rusuk_eh - zOriginal) * 100 / zOriginal))
 
         AB.SubItems.Add(xOriginal)
         EF.SubItems.Add(xOriginal)
