@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "Both StereoVision Apps",
+    "Projects": [
+      {
+        "Path": "automatic\\WindowsFormsApplication7\\StereoVision.Automatic.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "semi-automatic\\WindowsApplication18\\StereoVision.SemiAutomatic.vbproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
