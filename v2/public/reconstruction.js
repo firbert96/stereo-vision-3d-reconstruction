@@ -1,0 +1,125 @@
+import { currentStereoPair, stereoPairIssue } from "./app.js";
+import { disparityRange } from "./stereo.js";
+import { showReconstruction } from "./viewer.js";
+
+const form = document.getElementById("manual-form");
+const run = document.getElementById("reconstruct");
+const cancel = document.getElementById("cancel-reconstruction");
+const status = document.getElementById("reconstruction-status");
+const readiness = document.getElementById("manual-readiness");
+let active;
+
+function report(message, error = false) {
+  status.textContent = message;
+  status.dataset.error = String(error);
+}
+
+function end(job) {
+  job.worker?.terminate();
+  if (active !== job) return;
+  active = null;
+  cancel.hidden = true;
+  syncReadiness();
+}
+
+function manualInputs(pair) {
+  const issue = stereoPairIssue(pair);
+  if (issue) throw new Error(issue);
+  if (!form.matches(":valid")) throw new Error("Enter all camera values and both depths, then confirm the stereo pair is rectified.");
+  const geometry = Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, Number(value)]));
+  disparityRange(pair[0].width, pair[0].height, geometry);
+  return geometry;
+}
+
+function syncReadiness() {
+  let issue = "";
+  try {
+    manualInputs(currentStereoPair());
+  } catch (error) {
+    issue = error.message;
+  }
+  run.disabled = Boolean(active || issue);
+  readiness.textContent = issue || "Ready to reconstruct.";
+}
+
+async function decode(still) {
+  const bitmap = await createImageBitmap(still.blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, bitmap.width, bitmap.height);
+  } finally {
+    bitmap.close();
+  }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (active) return;
+  const pair = currentStereoPair();
+  const job = { pair };
+  try {
+    const geometry = manualInputs(pair);
+    const [left, right] = pair;
+    const { width, height } = left;
+    active = job;
+    run.disabled = true;
+    cancel.hidden = false;
+    report("Preparing the stereo pair…");
+    const [leftPixels, rightPixels] = await Promise.all([decode(left), decode(right)]);
+    if (active !== job) return;
+    if ([leftPixels, rightPixels].some((image) => image.width !== width || image.height !== height)) {
+      throw new Error("The decoded image dimensions differ from the preview.");
+    }
+    job.worker = new Worker(new URL("./stereo-worker.js", import.meta.url), { type: "module" });
+    job.worker.onerror = () => {
+      if (active !== job) return;
+      report("The reconstruction worker could not run.", true);
+      end(job);
+    };
+    job.worker.onmessage = ({ data }) => {
+      if (active !== job) return;
+      if ("percent" in data) {
+        report("Matching stereo images · " + data.percent + "%");
+        return;
+      }
+      try {
+        if (data.error) throw new Error(data.error);
+        showReconstruction(data.points);
+        const coverage = (100 * data.points.length / (6 * width * height)).toFixed(1);
+        report("Reconstruction shown below · " + coverage + "% valid depth coverage.");
+        document.getElementById("viewer-heading").scrollIntoView({ block: "start" });
+      } catch (error) {
+        report(error.message, true);
+      } finally {
+        end(job);
+      }
+    };
+    job.worker.postMessage({ left: leftPixels.data, right: rightPixels.data, width, height, geometry },
+      [leftPixels.data.buffer, rightPixels.data.buffer]);
+  } catch (error) {
+    if (!active || active === job) report(error.message, true);
+    end(job);
+  }
+});
+
+function cancelReconstruction() {
+  if (!active) return;
+  end(active);
+  report("Reconstruction canceled.");
+}
+
+cancel.addEventListener("click", cancelReconstruction);
+form.addEventListener("input", syncReadiness);
+form.addEventListener("change", syncReadiness);
+document.addEventListener("stereo-pair-change", () => {
+  if (active && currentStereoPair().some((image, index) => image !== active.pair[index])) cancelReconstruction();
+  syncReadiness();
+});
+for (const mode of document.querySelectorAll('[name="geometry"], [name="source"]')) {
+  mode.addEventListener("change", cancelReconstruction);
+}
+syncReadiness();

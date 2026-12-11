@@ -1,0 +1,37 @@
+# Stereo Reconstruction v2.0
+
+Select left and right images from a dataset or capture a live pair. Use the Python/OpenCV service for calibrated reconstruction, or use the browser-local manual matcher for images that are already rectified. Both modes display the resulting 3D point cloud in the browser.
+
+## Run locally
+
+From this directory, set up Python 3.12 and start Flask. The following commands are for PowerShell.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python server.py
+```
+
+Open http://127.0.0.1:8000. Flask serves both the frontend and the API locally. Live mode needs camera permission and two devices the browser can open concurrently. Use a stationary subject because the browser does not synchronize the cameras' exposures.
+
+## Deploy to Cloudflare
+
+Host the Flask app (`server:app`) on a Python WSGI host with HTTPS. Set `STEREO_FRONTEND_ORIGINS` there to the exact Cloudflare frontend origin, and set `stereoApiOrigin` in `public/api-config.js` to the HTTPS origin of the Flask app. Then run `npx wrangler deploy` from `v2/` to publish the frontend. Calibration and StereoSGBM requests send the selected files to that service and return the result without writing image files to application storage. The browser-only manual mode needs no API. [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/)
+
+## Calibrate and reconstruct with OpenCV
+
+1. Fix the cameras in a horizontal mount and capture from 10 to 30 checkerboard poses. Keep the whole board visible in both images, vary its angle and position, and use the intended reconstruction resolution. Name left and right images so each list sorts into the same numbered sequence.
+2. Select **Full stereo calibration** and expand **Create calibration from checkerboard pairs**. Select the two sets of checkerboard images. Verify the displayed pairing, enter the number of inner corners across and down, and measure one square in millimeters. Select **Calibrate rig**. The app reports reprojection RMS and any skipped pairs. Download the JSON to reuse the calibration with the same rig, resolution, and camera settings.
+3. Select the original left and right dataset images or capture a live pair. Enter near and far depths in millimeters and select **Reconstruct with StereoSGBM**. OpenCV undistorts and rectifies the images, matches disparities, and reprojects consistent matches into metric 3D points. The viewer fits the colored result to its viewport, and the app reports valid depth coverage. [OpenCV stereo calibration and reconstruction](https://legacy-docs.opencv.org/4.x/d9/d0c/group__calib3d.html)
+
+The API accepts multipart forms at `POST /api/calibrate` and `POST /api/reconstruct`. Calibration returns versioned JSON. Reconstruction returns interleaved little-endian float32 `X, Y, Z, R, G, B` values with XYZ in millimeters in the rectified left camera frame (+X right, +Y down, +Z forward) and RGB in [0, 1]. The `X-Valid-Depth-Coverage` header gives the accepted fraction of image pixels. PLY and depth-map export from reconstruction are pending.
+
+## Reconstruct with manual camera values
+
+1. Select two dataset files or capture a live pair. Use a horizontally rectified pair with the same resolution and a shared principal point. Live capture saves the cameras' raw views, so use an already aligned rig or rectify the captures externally before loading them back through Dataset images.
+2. Select **Manual camera values**. Enter the optical-center separation in millimeters, focal lengths and principal-point coordinates in pixels, and the near and far depths of interest in millimeters. Use camera values for the selected resolution.
+3. Confirm rectification and choose **Reconstruct 3D**. The viewer shows a colored point cloud and the app reports the fraction of image pixels with accepted depth.
+
+The browser worker compares 5 × 5 grayscale blocks across horizontal disparities, rejects low-texture and ambiguous matches, and checks left-to-right matches against right-to-left matches. Expect gaps around occlusions and on smooth or reflective surfaces. Both reconstruction modes limit images to approximately 2.1 megapixels. Narrow the depth range for large disparity searches.
+
+The viewer also opens local ASCII PLY 1.0 files and a synthetic example. Drag to rotate, scroll or pinch to zoom, or focus the canvas to use the arrow keys and +/−.

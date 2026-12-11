@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Standalone v2.0 web app for selecting dataset image pairs or previewing and capturing two live cameras. Guided controls enable each step as its required inputs become valid.
+- Browser-only reconstruction for already rectified pairs using manual camera geometry.
+- Python/OpenCV checkerboard calibration, reusable calibration JSON, stereo rectification, and metric reconstruction with StereoSGBM.
+- Interactive WebGL point-cloud viewer for reconstruction results and local ASCII PLY files.
+
+Physical-camera accuracy remains unverified. Point-cloud and depth-map export from reconstruction are pending.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

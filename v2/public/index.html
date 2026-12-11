@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stereo Reconstruction v2.0</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./reconstruction.js"></script>
+  <script type="module" src="./calibrated.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Stereo Reconstruction <small>v2.0</small></h1>
+      <p>Prepare a left and right image pair for 3D reconstruction.</p>
+    </header>
+    <section aria-labelledby="source-heading">
+      <h2 id="source-heading">Stereo pair</h2>
+      <fieldset class="choices">
+        <legend>Image source</legend>
+        <label><input type="radio" name="source" value="files" checked> Dataset images</label>
+        <label><input type="radio" name="source" value="cameras"> Live cameras</label>
+      </fieldset>
+      <p id="file-help">Choose two files from your dataset and assign each to its camera view.</p>
+      <div id="camera-controls" hidden>
+        <p>Use two cameras on a fixed mount and capture a stationary scene. Camera access requires HTTPS or localhost.</p>
+        <div class="actions">
+          <button id="find-cameras">Find cameras</button>
+          <button id="start-preview" aria-describedby="pair-status" disabled>Start preview</button>
+          <button id="capture" aria-describedby="pair-status" disabled>Capture pair</button>
+          <button id="stop-preview" disabled>Stop preview</button>
+        </div>
+      </div>
+      <div class="views">
+        <article>
+          <h3>Left view</h3>
+          <label class="file-control">Left image <input type="file" id="left-file" accept="image/*"></label>
+          <label class="device-control" hidden>Left camera <select id="left-camera" disabled></select></label>
+          <div class="frame">
+            <img id="left-image" alt="Left stereo image" hidden>
+            <video id="left-video" aria-label="Left camera preview" muted playsinline hidden></video>
+            <span id="left-placeholder">No left image</span>
+          </div>
+          <a id="left-download" download="left.png" hidden>Download left capture</a>
+        </article>
+        <article>
+          <h3>Right view</h3>
+          <label class="file-control">Right image <input type="file" id="right-file" accept="image/*"></label>
+          <label class="device-control" hidden>Right camera <select id="right-camera" disabled></select></label>
+          <div class="frame">
+            <img id="right-image" alt="Right stereo image" hidden>
+            <video id="right-video" aria-label="Right camera preview" muted playsinline hidden></video>
+            <span id="right-placeholder">No right image</span>
+          </div>
+          <a id="right-download" download="right.png" hidden>Download right capture</a>
+        </article>
+      </div>
+      <p class="status" id="pair-status" role="status" aria-atomic="true">Select a left and right image.</p>
+    </section>
+    <section aria-labelledby="geometry-heading">
+      <h2 id="geometry-heading">Camera geometry</h2>
+      <fieldset class="choices">
+        <legend>Depth calculation method</legend>
+        <label><input type="radio" name="geometry" value="calibrated" checked> Full stereo calibration</label>
+        <label><input type="radio" name="geometry" value="manual"> Manual camera values</label>
+      </fieldset>
+      <div id="calibration-help">
+        <p>Create or load a calibration for your rig. Use it with original images at the same resolution and camera settings. Calibration and reconstruction images are sent to the configured OpenCV service.</p>
+        <label class="file-control">Load calibration JSON <input type="file" id="calibration-file" accept=".json,application/json"></label>
+        <div class="actions"><button type="button" id="download-calibration" hidden>Download calibration JSON</button></div>
+        <details>
+          <summary>Create calibration from checkerboard pairs</summary>
+          <p>Capture the whole checkerboard in both views at 10 to 30 varied poses. Use a rectangular inner-corner grid, keep the cameras fixed, and use matching file order in both lists.</p>
+          <form id="calibration-form">
+            <div class="geometry-fields">
+              <label>Left checkerboard images <input type="file" name="left" accept="image/*" multiple required></label>
+              <label>Right checkerboard images <input type="file" name="right" accept="image/*" multiple required></label>
+              <label>Inner corners across <input type="number" name="columns" min="3" max="20" required></label>
+              <label>Inner corners down <input type="number" name="rows" min="3" max="20" required></label>
+              <label>Square size (mm) <input type="number" name="square_mm" step="any" min="0.1" max="1000" required></label>
+            </div>
+            <ol id="calibration-pairs" aria-label="Checkerboard pair order"></ol>
+            <p id="calibration-readiness">Choose matching left and right checkerboard photos.</p>
+            <button type="submit" aria-describedby="calibration-readiness" disabled>Calibrate rig</button>
+          </form>
+        </details>
+        <p class="status" id="calibration-status" role="status" aria-atomic="true">No calibration loaded.</p>
+        <form id="sgbm-form">
+          <div class="geometry-fields">
+            <label>Near depth (mm) <input type="number" name="near" step="any" min="0" placeholder="500" required></label>
+            <label>Far depth (mm) <input type="number" name="far" step="any" min="0" placeholder="1000" required></label>
+          </div>
+          <p id="sgbm-readiness">Load or create a calibration and choose a stereo pair.</p>
+          <div class="actions">
+            <button type="submit" id="reconstruct-calibrated" aria-describedby="sgbm-readiness" disabled>Reconstruct with StereoSGBM</button>
+            <button type="button" id="cancel-calibrated" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="status" id="sgbm-status" role="status" aria-atomic="true"></p>
+      </div>
+      <div id="manual-help" hidden>
+        <p>Use this approximate method with an already rectified pair. The same scene point should appear on the same horizontal row in both images.</p>
+        <dl>
+          <dt>Camera separation (mm)</dt>
+          <dd>Measure between the cameras’ optical centers. Enter 150 for 15 cm.</dd>
+          <dt>Focal lengths (fx, fy in pixels)</dt>
+          <dd>Use the horizontal and vertical focal lengths for the rectified image resolution.</dd>
+          <dt>Principal point (cx, cy in pixels)</dt>
+          <dd>Use the coordinates where the optical axis meets the rectified image. The two views must share this point.</dd>
+        </dl>
+        <p>Camera separation alone is insufficient to estimate depth. Use full calibration if you are unsure about these values or image alignment.</p>
+        <form id="manual-form">
+          <div class="geometry-fields">
+            <label>Camera separation (mm) <input type="number" name="baseline" step="any" min="0" placeholder="150" required></label>
+            <label>Horizontal focal length fx (px) <input type="number" name="fx" step="any" min="0" required></label>
+            <label>Vertical focal length fy (px) <input type="number" name="fy" step="any" min="0" required></label>
+            <label>Principal point cx (px) <input type="number" name="cx" step="any" min="0" required></label>
+            <label>Principal point cy (px) <input type="number" name="cy" step="any" min="0" required></label>
+            <label>Near depth (mm) <input type="number" name="near" step="any" min="0" placeholder="500" required></label>
+            <label>Far depth (mm) <input type="number" name="far" step="any" min="0" placeholder="1000" required></label>
+          </div>
+          <p><label><input type="checkbox" required> My stereo pair is horizontally rectified and shares the principal point above.</label></p>
+          <p id="manual-readiness">Choose or capture a left and right image.</p>
+          <div class="actions">
+            <button type="submit" id="reconstruct" aria-describedby="manual-readiness" disabled>Reconstruct 3D</button>
+            <button type="button" id="cancel-reconstruction" hidden>Cancel</button>
+          </div>
+        </form>
+      </div>
+      <p id="reconstruction-status" class="status" role="status" aria-atomic="true"></p>
+    </section>
+    <section aria-labelledby="viewer-heading">
+      <h2 id="viewer-heading">3D point cloud</h2>
+      <div class="actions viewer-actions">
+        <label class="file-control">Open ASCII PLY <input type="file" id="cloud-file" accept=".ply"></label>
+        <button id="cloud-example">Show example</button>
+        <button id="cloud-reset" disabled>Reset view</button>
+      </div>
+      <div class="cloud-stage">
+        <canvas id="cloud-canvas" tabindex="0" aria-label="Interactive 3D point cloud" aria-describedby="cloud-help" hidden></canvas>
+        <p id="cloud-placeholder">Open a point cloud or show the example.</p>
+      </div>
+      <p id="cloud-help" hidden>Drag or use arrow keys to rotate. Scroll, pinch, or use + and − to zoom.</p>
+      <p class="status" id="cloud-status" role="status" aria-atomic="true"></p>
+    </section>
+  </main>
+</body>
+</html>
