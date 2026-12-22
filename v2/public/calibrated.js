@@ -1,5 +1,5 @@
 import { stereoApiOrigin } from "./api-config.js";
-import { currentStereoPair, stereoPairIssue } from "./app.js";
+import { currentStereoPair } from "./app.js";
 import { showReconstruction } from "./viewer.js";
 
 const loadFile = document.getElementById("calibration-file");
@@ -112,11 +112,11 @@ function calibrationIssue() {
 function calibratedIssue(pair) {
   if (loadFile.disabled) return "Wait for calibration to finish loading.";
   if (!calibration) return "Load or create a stereo calibration.";
-  const issue = stereoPairIssue(pair);
-  if (issue) return issue;
+  const [left, right] = pair;
+  if (!left || !right) return "Choose or capture a left and right image.";
   const [width, height] = calibration.image_size;
   if (pair.some((image) => image.width !== width || image.height !== height)) {
-    return "Both images must match the calibration resolution.";
+    return `Selected left image is ${left.width} × ${left.height} px and right image is ${right.width} × ${right.height} px. Both must match the calibration resolution of ${width} × ${height} px.`;
   }
   const near = form.elements.near.valueAsNumber;
   const far = form.elements.far.valueAsNumber;

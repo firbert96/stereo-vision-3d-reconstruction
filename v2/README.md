@@ -4,12 +4,44 @@ Select left and right images from a dataset or capture a live pair. Use the Pyth
 
 ## Run locally
 
-From this directory, set up Python 3.12 and start Flask. The following commands are for PowerShell.
+With Python installed, run these commands from the repository root. Python 3.12 is one option; compatibility with newer versions has not been verified.
+
+**Git Bash on Windows**
+
+```bash
+cd v2
+py -3 -m venv .venv
+./.venv/Scripts/python -m pip install -r requirements.txt
+bash dev.sh
+```
+
+If the prompt shows `(.venv)` and Python points to a missing path, run `deactivate` and `hash -r` first.
+
+If Git Bash says `pip: command not found`, use `./.venv/Scripts/python.exe -m pip` in place of `pip`.
+
+If pip reports an invalid `CURL_CA_BUNDLE` path, use `env -u CURL_CA_BUNDLE` for the install or optional pip upgrade:
+
+```bash
+env -u CURL_CA_BUNDLE ./.venv/Scripts/python -m pip install -r requirements.txt
+env -u CURL_CA_BUNDLE ./.venv/Scripts/python.exe -m pip install --upgrade pip
+```
+
+**Bash on Linux or macOS**
+
+```bash
+cd v2
+python -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python server.py
+```
+
+**PowerShell**
 
 ```powershell
+cd v2
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python server.py
+.\dev.ps1
 ```
 
 Open http://127.0.0.1:8000. Flask serves both the frontend and the API locally. Live mode needs camera permission and two devices the browser can open concurrently. Use a stationary subject because the browser does not synchronize the cameras' exposures.

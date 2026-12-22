@@ -8,6 +8,12 @@
 - Browser-only reconstruction for already rectified pairs using manual camera geometry.
 - Python/OpenCV checkerboard calibration, reusable calibration JSON, stereo rectification, and metric reconstruction with StereoSGBM.
 - Interactive WebGL point-cloud viewer for reconstruction results and local ASCII PLY files.
+- OpenCV checkerboard pairs and a Middlebury Adirondack stereo pair with adapted calibration for trying the v2 workflow.
+- Guidance for choosing camera geometry, selecting checkerboard inputs, and loading a calibration.
+
+### Changed
+
+- Show the selected image resolutions and required calibration resolution when they differ.
 
 Physical-camera accuracy remains unverified. Point-cloud and depth-map export from reconstruction are pending.
 

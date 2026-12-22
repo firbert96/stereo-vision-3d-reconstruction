@@ -16,6 +16,7 @@
     </header>
     <section aria-labelledby="source-heading">
       <h2 id="source-heading">Stereo pair</h2>
+      <p>Use one left image and one right image of the same scene. The app compares these two views to reconstruct that scene in 3D.</p>
       <fieldset class="choices">
         <legend>Image source</legend>
         <label><input type="radio" name="source" value="files" checked> Dataset images</label>
@@ -59,18 +60,23 @@
     </section>
     <section aria-labelledby="geometry-heading">
       <h2 id="geometry-heading">Camera geometry</h2>
+      <p><strong>Full stereo calibration</strong> is recommended for original photos or live captures. Load or create a calibration for your camera setup so the app can correct lens distortion and align the images.</p>
+      <p>Choose <strong>Manual camera values</strong> if matching points already appear on the same row in both images and you know the camera separation, focal lengths, and shared principal point for those images.</p>
       <fieldset class="choices">
         <legend>Depth calculation method</legend>
         <label><input type="radio" name="geometry" value="calibrated" checked> Full stereo calibration</label>
         <label><input type="radio" name="geometry" value="manual"> Manual camera values</label>
       </fieldset>
       <div id="calibration-help">
-        <p>Create or load a calibration for your rig. Use it with original images at the same resolution and camera settings. Calibration and reconstruction images are sent to the configured OpenCV service.</p>
-        <label class="file-control">Load calibration JSON <input type="file" id="calibration-file" accept=".json,application/json"></label>
+        <p>Calibration and reconstruction images are sent to the configured OpenCV service.</p>
+        <label class="file-control">Load calibration JSON <input type="file" id="calibration-file" accept=".json,application/json" aria-describedby="calibration-file-hint"></label>
+        <p id="calibration-file-hint">Choose a JSON saved with <strong>Download calibration JSON</strong> for this camera pair, mounting position, image resolution, and camera settings. If you need a matching file, use <strong>Create calibration from checkerboard pairs</strong> below. For reconstruction, use the original left and right images.</p>
         <div class="actions"><button type="button" id="download-calibration" hidden>Download calibration JSON</button></div>
         <details>
           <summary>Create calibration from checkerboard pairs</summary>
-          <p>Capture the whole checkerboard in both views at 10 to 30 varied poses. Use a rectangular inner-corner grid, keep the cameras fixed, and use matching file order in both lists.</p>
+          <p>Use 10 to 30 left/right checkerboard pairs. Seeing the board at different positions and angles helps the app estimate lens distortion and how the two cameras are positioned relative to each other.</p>
+          <p>Keep the cameras fixed and the whole board visible in both views. Use a rectangular inner-corner grid and matching file order in both lists.</p>
+          <p>For example, a board with 10 squares across and 7 down has <strong>9 inner corners across</strong> and <strong>6 down</strong>. If one square measures 25 mm along an edge on your printed board, enter <strong>25</strong> for Square size (mm).</p>
           <form id="calibration-form">
             <div class="geometry-fields">
               <label>Left checkerboard images <input type="file" name="left" accept="image/*" multiple required></label>
