@@ -54,3 +54,11 @@ Environment and dependency compatibility issues are planned for version 1.1.0.
 Mathematical corrections, algorithm improvements, and architectural modernization are planned for version 2.0.0.
 
 The impact of these issues on the original experimental results has not yet been experimentally verified.
+
+## v2 Calibrated Reconstruction
+
+- A canvas larger than its container could crop the lower part of the cloud after reconstruction. The viewer now constrains the canvas to its container and centers the projected points. Isolated outliers may lie outside the initial view.
+- Automatic depth limits describe the dominant matches in a preview. Small subjects or surfaces with little texture can be missed. Adjust the limits manually if needed.
+
+- The calibration picker previously cleared the selected filename after upload. It now retains a successfully loaded file.
+- Nearer depth ranges can require larger disparity searches. The calibrated matcher now limits the search to usable image overlap and reduces the matching resolution when needed to stay within its processing budget. This can reduce point density and fine depth detail. Coverage describes the fraction of pixels with valid depth at the matching resolution.

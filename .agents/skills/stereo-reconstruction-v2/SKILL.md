@@ -11,7 +11,7 @@ Use this design when working on the standalone v2.0 web app. The current app acc
 
 - The C# legacy app uses Harris corners, normalized cross-correlation, RANSAC homography filtering, and automatic selection of eight cuboid vertices. A single homography is insufficient for general non-planar stereo matching.
 - The VB.NET legacy app detects colored markers, computes centroids, and lets the operator assign colors to vertices. Both apps use horizontal disparity, a baseline, and an estimated focal length to build a cuboid wireframe.
-- Keep both legacy applications, the archived datasets, the original results, and the original archive tag intact. See [original methodology](../../../docs/methodology.md) and [2018 results](../../../docs/original-results.md). The review was static and the historical trials were not reproduced.
+- Keep both legacy applications, the archived datasets, the original results, and the original archive tag intact. See [original methodology](../../../methodology/legacy/methodology.md) and [2018 results](../../../docs/original-results.md). The review was static and the historical trials were not reproduced.
 
 ## Tools and code structure
 

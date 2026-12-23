@@ -1,9 +1,9 @@
 # Stereo Vision-Based 3D Object Reconstruction
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
-![Status](https://img.shields.io/badge/status-historical_archive-lightgrey)
+![Web app](https://img.shields.io/badge/web_app-v2_in_development-0c655d)
+![Desktop](https://img.shields.io/badge/desktop-v1.1.0-blue)
 ![Research](https://img.shields.io/badge/research-computer_vision-blue)
-![Framework](https://img.shields.io/badge/.NET_Framework-4.5.2-purple)
+![Archive](https://img.shields.io/badge/archive-v1.0.0-lightgrey)
 ![Original Year](https://img.shields.io/badge/original_year-2018-orange)
 
 ## Overview
@@ -13,6 +13,64 @@ This repository contains the original implementation of my undergraduate thesis,
 The research focuses on reconstructing three-dimensional objects from stereo images using classical computer vision techniques, including Harris Interest Point, Normalized Cross-Correlation (NCC), and Random Sample Consensus (RANSAC).
 
 The original research consists of two desktop applications implementing automatic and semi-automatic approaches to 3D object reconstruction.
+
+The [v2 web app](v2/README.md) reconstructs a colored 3D point cloud from a stereo pair. The [Windows Forms setup guide](#run-the-110-working-tree-in-visual-studio-2026) covers the two legacy applications. See the [changelog](CHANGELOG.md) for release history.
+
+## Try the v2 web app
+
+Follow the [local setup instructions](v2/README.md#run-locally), then open [localhost:8000](http://localhost:8000). For a first run, use the files in [Motorcycle](datasets/v2/middlebury-motorcycle/README.md).
+
+1. **Images** — Choose `left.png` and `right.png`. You can also capture a stationary scene with two live cameras.
+2. **Calibration** — Load `calibration.json` from the same folder. The calibrated workflow sends images to the configured Flask/OpenCV service. Manual camera values use a browser worker for already rectified pairs.
+3. **Depth range** — Review the histogram and accept or edit the suggested limits in millimeters. Select **Reconstruct 3D**.
+4. **3D result** — Drag to rotate, scroll to zoom and select **Reset view** to recenter. If coverage falls below 20%, the app suggests checking the depth range and camera setup.
+
+You can also select **Open 3D viewer** on the first screen to inspect a local ASCII PLY file.
+
+### Measured v2 results
+
+These runs used the bundled half-resolution pairs, their matching calibration files and automatically estimated depth limits. Coverage counts pixels with accepted depth. Mean absolute error (MAE) uses only reconstructed pixels with valid Middlebury ground truth. Each scene guide compares these results with manually chosen depth limits.
+
+| Scene | Automatic range (mm) | Image coverage | Depth MAE (mm) |
+| --- | ---: | ---: | ---: |
+| [Motorcycle](datasets/v2/middlebury-motorcycle/README.md) | 1953–5173 | 75.09% | 21.87 |
+| [Piano](datasets/v2/middlebury-piano/README.md) | 1541–3137 | 70.91% | 27.76 |
+| [Backpack](datasets/v2/middlebury-backpack/README.md) | 2101–3537 | 69.49% | 20.10 |
+| [Recycle](datasets/v2/middlebury-recycle/README.md) | 1272–2693 | 68.85% | 11.37 |
+| [Shelves](datasets/v2/middlebury-shelves/README.md) | 2336–4112 | 59.08% | 29.76 |
+| [Playroom](datasets/v2/middlebury-playroom/README.md) | 2285–4653 | 48.31% | 17.50 |
+
+Motorcycle, Piano and Backpack were used to tune the matcher. Accuracy with physical cameras remains unverified. See the [evaluation methodology](methodology/v2/methodology.md#evaluation) and [Python and Playwright test instructions](v2/README.md#run-regression-tests).
+
+## Frequently asked questions
+
+### Why does v2 need two images?
+
+The same object appears at slightly different horizontal positions in the left and right views. This shift is called disparity. Once the images are aligned, nearby points generally have greater disparity than distant ones. Use a stationary scene and keep the left and right files in camera order.
+
+### Why do I need `calibration.json`?
+
+The file describes each camera’s lens, image resolution and position relative to the other camera. The app uses it to correct lens distortion, align the views and convert pixel shifts into distances in millimeters. The file describes the camera setup. You can photograph different subjects with that setup.
+
+### Where do I get the file, and when can I reuse it?
+
+For a [sample case](datasets/v2/README.md), load the JSON from the same folder as the images. For your own cameras, open **No saved file?** in the calibration step and use 10–30 matching checkerboard pairs. Measure the square size in millimeters and download the resulting JSON. Reuse it while the mounting, resolution, crop, zoom and focus stay fixed. Matching image dimensions alone cannot confirm that a calibration fits your cameras.
+
+### Can I reconstruct without a JSON file?
+
+Choose **Manual values (advanced)** if the two images are already aligned horizontally and share a principal point. You need the camera separation in millimeters, both focal lengths in pixels and the principal point coordinates. If you only know the camera separation, use checkerboard calibration.
+
+### What should I enter for near and far depth?
+
+Start with the suggested range. Near and far are the closest and farthest distances to keep, measured forward from the cameras. For a subject spanning 60–90 cm, try 500–1000 mm. That range would exclude most of the Motorcycle scene, which is several meters away. Use the histogram to check which depths your limits include.
+
+### Why are there holes or only a few points?
+
+Choose **Adjust depth range** and check whether the histogram bars fall inside your limits. Try **Use suggested range**, then verify camera order and calibration. Reflections, blank walls and areas visible to only one camera can leave gaps even with a good calibration.
+
+### Does higher coverage mean better accuracy?
+
+Coverage measures the fraction of pixels that produced a depth. Accuracy measures how close those depths are to a known reference. The [Playroom comparison](datasets/v2/middlebury-playroom/README.md) reports both. A single pair can recover only surfaces visible from both camera positions.
 
 ## Original Thesis
 
@@ -94,10 +152,14 @@ These results are reported in the original 2018 undergraduate thesis and have no
 
 ## Repository Structure
 
+- [v2/](v2/README.md) — Browser interface, Flask API, OpenCV engine and regression tests.
 - `legacy/automatic/` — Original automatic reconstruction application.
 - `legacy/semi-automatic/` — Original semi-automatic reconstruction application.
-- `datasets/` — Research sample images and dataset documentation.
-- `docs/` — Research background, methodology, experimental results, and known limitations.
+- `datasets/legacy/` — Automatic and semi-automatic Windows Forms samples.
+- [datasets/v2/](datasets/v2/README.md) — Web app cases with matching files and suggested depth ranges.
+- [Legacy methodology](methodology/legacy/methodology.md) — Original 2018 cuboid reconstruction.
+- [v2 methodology](methodology/v2/methodology.md) — Stereo matching, depth estimation and accuracy evaluation.
+- `docs/` — Research background, experimental results and known limitations.
 
 ## Compatibility Notice
 
@@ -122,7 +184,7 @@ To launch both apps together, select **Both StereoVision Apps** in the debug dro
 
 #### Choose an input
 
-In the automatic app, choose **Kamera Stereo** for live capture. Select **Tangkap Citra** to capture the pair, then **Segmentasi** to process it. To use files, choose **Buka Pasangan Citra** and select the left and right images. The picker starts in `datasets/sample/automatic`, populated from the repository's `datasets/samples/automatic` folder. After loading a pair, follow the enabled sections in order: Harris, NCC, RANSAC, and 3D reconstruction.
+In the automatic app, choose **Kamera Stereo** for live capture. Select **Tangkap Citra** to capture the pair, then **Segmentasi** to process it. To use files, choose **Buka Pasangan Citra** and select the left and right images. The picker starts in `datasets/legacy/automatic`, populated from the repository's `datasets/legacy/automatic` folder. After loading a pair, follow the enabled sections in order: Harris, NCC, RANSAC, and 3D reconstruction.
 
 The semi-automatic app starts with the input choices. Choose **Sampel A–H** to load the sample images and fill in the point colors, baseline, dimensions, and thesis focal length. The E–H color mappings were inferred from the visible markers in the stereo pairs. For live capture, choose **Periksa dengan kamera**, then **Tangkap Citra** and **Segmentasi**. To use your own files, set `STEREO_IMAGE_FOLDER` before starting Visual Studio, place `kiria.jpg` and `kanana.jpg` in that folder, and choose **Citra dari folder**.
 
@@ -137,8 +199,8 @@ If Visual Studio still tries to start `WindowsFormsApplication7.exe` or `Windows
 | Version | Description | Status |
 |---|---|---|
 | v1.0.0 | Original 2018 research implementation | Historical archive |
-| v1.1.0 | Modern development environment compatibility | In progress |
-| v2.0.0 | Modern computer vision and AI-based reconstruction | Planned |
+| v1.1.0 | Modern development environment compatibility | Released |
+| v2.0.0 | Web-based stereo reconstruction with OpenCV | In progress |
 
 ## Research Integrity
 

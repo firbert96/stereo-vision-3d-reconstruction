@@ -1,5 +1,9 @@
 # Stereo Reconstruction v2.0
 
+[Frequently asked questions](../README.md#frequently-asked-questions) · [Reconstruction methodology](../methodology/v2/methodology.md)
+
+For a first run, follow the [sample cases and depth settings](../datasets/v2/README.md). Each reconstruction case includes a matching calibration JSON.
+
 Select left and right images from a dataset or capture a live pair. Use the Python/OpenCV service for calibrated reconstruction, or use the browser-local manual matcher for images that are already rectified. Both modes display the resulting 3D point cloud in the browser.
 
 ## Run locally
@@ -52,18 +56,32 @@ Host the Flask app (`server:app`) on a Python WSGI host with HTTPS. Set `STEREO_
 
 ## Calibrate and reconstruct with OpenCV
 
-1. Fix the cameras in a horizontal mount and capture from 10 to 30 checkerboard poses. Keep the whole board visible in both images, vary its angle and position, and use the intended reconstruction resolution. Name left and right images so each list sorts into the same numbered sequence.
-2. Select **Full stereo calibration** and expand **Create calibration from checkerboard pairs**. Select the two sets of checkerboard images. Verify the displayed pairing, enter the number of inner corners across and down, and measure one square in millimeters. Select **Calibrate rig**. The app reports reprojection RMS and any skipped pairs. Download the JSON to reuse the calibration with the same rig, resolution, and camera settings.
-3. Select the original left and right dataset images or capture a live pair. Enter near and far depths in millimeters and select **Reconstruct with StereoSGBM**. OpenCV undistorts and rectifies the images, matches disparities, and reprojects consistent matches into metric 3D points. The viewer fits the colored result to its viewport, and the app reports valid depth coverage. [OpenCV stereo calibration and reconstruction](https://legacy-docs.opencv.org/4.x/d9/d0c/group__calib3d.html)
+1. **Images** — Choose the original left and right photos or capture a pair. Both views must have the same dimensions.
+2. **Calibration** — Load the saved JSON for this camera setup and resolution. If you need a new calibration, expand **No saved file?** and select 10–30 matching checkerboard pairs. Keep the cameras fixed, vary the board pose and check the file order. Enter the inner corner counts and the measured square size in millimeters. Select **Calibrate rig** and download the JSON for reuse.
+3. **Depth range** — With stereo calibration, the app sends the pair and calibration to `POST /api/estimate-depth`. A reduced preview uses consistent stereo matches to estimate the 2nd and 98th depth percentiles with a 10% margin. The histogram shows preview matches within those limits. Edit either field or choose **Use suggested range** to restore both. For manual camera values or an unavailable estimate, enter the distances yourself. Select **Reconstruct 3D**.
+4. **3D result** — The viewer fits the cloud to the canvas. Rotate or zoom, then use **Reset view** to recenter it. Below 20% valid coverage the app suggests checking the range and camera setup. Select **Adjust depth range** to rerun with the same images and calibration.
 
 The API accepts multipart forms at `POST /api/calibrate` and `POST /api/reconstruct`. Calibration returns versioned JSON. Reconstruction returns interleaved little-endian float32 `X, Y, Z, R, G, B` values with XYZ in millimeters in the rectified left camera frame (+X right, +Y down, +Z forward) and RGB in [0, 1]. The `X-Valid-Depth-Coverage` header gives the accepted fraction of image pixels. PLY and depth-map export from reconstruction are pending.
 
 ## Reconstruct with manual camera values
 
-1. Select two dataset files or capture a live pair. Use a horizontally rectified pair with the same resolution and a shared principal point. Live capture saves the cameras' raw views, so use an already aligned rig or rectify the captures externally before loading them back through Dataset images.
-2. Select **Manual camera values**. Enter the optical-center separation in millimeters, focal lengths and principal-point coordinates in pixels, and the near and far depths of interest in millimeters. Use camera values for the selected resolution.
-3. Confirm rectification and choose **Reconstruct 3D**. The viewer shows a colored point cloud and the app reports the fraction of image pixels with accepted depth.
+1. Select two dataset files or capture a live pair. Use a horizontally rectified pair with the same resolution and a shared principal point. Live capture saves the cameras' raw views, so use an already aligned rig or rectify the captures externally before loading them back through Image files.
+2. Select **Manual values (advanced)**. Enter the optical-center separation in millimeters, focal lengths and principal-point coordinates in pixels. Use camera values for the selected resolution.
+3. Confirm rectification, continue to the depth range, enter both limits in millimeters and choose **Reconstruct 3D**. The viewer shows a colored point cloud and the app reports the fraction of image pixels with accepted depth.
 
 The browser worker compares 5 × 5 grayscale blocks across horizontal disparities, rejects low-texture and ambiguous matches, and checks left-to-right matches against right-to-left matches. Expect gaps around occlusions and on smooth or reflective surfaces. Both reconstruction modes limit images to approximately 2.1 megapixels. Narrow the depth range for large disparity searches.
 
 The viewer also opens local ASCII PLY 1.0 files and a synthetic example. Drag to rotate, scroll or pinch to zoom, or focus the canvas to use the arrow keys and +/−.
+
+## Run regression tests
+
+Run these commands in `v2/` with the Python environment activated and Node.js 22 or newer available.
+
+```sh
+python -m unittest -v test_stereo_engine
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node --test middlebury.test.cjs
+```
+
+The Playwright suite starts Flask on a temporary local port and reconstructs Motorcycle, Piano and Backpack. It checks minimum coverage of 73%, 69% and 67% respectively, verifies the visible result and checks that Back preserves the depth limits and calibration file. The [dataset guides](../datasets/v2/README.md) report separate comparisons against ground truth.
