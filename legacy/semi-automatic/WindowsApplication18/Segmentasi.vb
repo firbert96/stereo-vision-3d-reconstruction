@@ -1,7 +1,7 @@
 Imports System.Math
 Imports System.IO
 Public Class Segmentasi
-    Private Shared ReadOnly SampleFolder As String = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "sample", "semi-automatic")
+    Private Shared ReadOnly SampleFolder As String = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "legacy", "semi-automatic")
     Private ReadOnly CustomFolder As String = Environment.GetEnvironmentVariable("STEREO_IMAGE_FOLDER")
     Private inputReady As Boolean
     Private pointsReady As Boolean

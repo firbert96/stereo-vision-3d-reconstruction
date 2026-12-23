@@ -36,7 +36,7 @@ namespace WindowsFormsApplication7
 
         private void openSamplesButton_Click(object sender, EventArgs e)
         {
-            var sampleFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "sample", "automatic");
+            var sampleFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "datasets", "legacy", "automatic");
             using (var picker = new OpenFileDialog
             {
                 InitialDirectory = sampleFolder,
