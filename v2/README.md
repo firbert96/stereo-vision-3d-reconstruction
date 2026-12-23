@@ -1,4 +1,4 @@
-# Stereo Reconstruction v2.0
+# Stereo Reconstruction v2.0.0
 
 [Frequently asked questions](../README.md#frequently-asked-questions) · [Reconstruction methodology](../methodology/v2/methodology.md)
 

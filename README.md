@@ -1,6 +1,6 @@
 # Stereo Vision-Based 3D Object Reconstruction
 
-![Web app](https://img.shields.io/badge/web_app-v2_in_development-0c655d)
+[![Web app v2.0.0](https://img.shields.io/badge/web_app-v2.0.0-0c655d)](https://github.com/firbert96/stereo-vision-3d-reconstruction/tree/v2.0.0)
 ![Desktop](https://img.shields.io/badge/desktop-v1.1.0-blue)
 ![Research](https://img.shields.io/badge/research-computer_vision-blue)
 ![Archive](https://img.shields.io/badge/archive-v1.0.0-lightgrey)
@@ -194,13 +194,13 @@ The Visual Studio 2026 projects target .NET Framework 4.8. The restore script ca
 
 If Visual Studio still tries to start `WindowsFormsApplication7.exe` or `WindowsApplication18.exe`, close and reopen `legacy/StereoVision.sln`, select the startup project, then choose **Build > Rebuild Solution**. The rebuilt executables are `StereoVision.Automatic.exe` and `StereoVision.SemiAutomatic.exe`. If the build reports missing reference assemblies or dependencies, rerun the restore script and rebuild. See [known issues](docs/known-issues.md) for the remaining limitations.
 
-## Project Roadmap
+## Release history
 
 | Version | Description | Status |
 |---|---|---|
 | v1.0.0 | Original 2018 research implementation | Historical archive |
 | v1.1.0 | Modern development environment compatibility | Released |
-| v2.0.0 | Web-based stereo reconstruction with OpenCV | In progress |
+| [v2.0.0](CHANGELOG.md#200---2026-12-23) | Web-based stereo reconstruction with OpenCV | Released |
 
 ## Research Integrity
 

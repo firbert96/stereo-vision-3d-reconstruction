@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.0] - 2026-12-23
 
 ### Added
 
@@ -50,5 +50,6 @@ Reconstruction formulas and original experimental results are preserved. See [kn
 
 - Archived the original 2018 undergraduate thesis implementation, including the automatic C# and semi-automatic VB.NET apps and the reported research results.
 
+[2.0.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/tree/v1.0.0
