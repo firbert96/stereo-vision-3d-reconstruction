@@ -2,7 +2,8 @@ import { currentStereoPair, stereoPairIssue } from "./app.js";
 import { disparityRange } from "./stereo.js";
 import { showReconstruction } from "./viewer.js";
 
-const form = document.getElementById("manual-form");
+const camera = document.getElementById("manual-form");
+const form = document.getElementById("sgbm-form");
 const run = document.getElementById("reconstruct");
 const cancel = document.getElementById("cancel-reconstruction");
 const status = document.getElementById("reconstruction-status");
@@ -22,11 +23,22 @@ function end(job) {
   syncReadiness();
 }
 
+export function manualCameraIssue(pair) {
+  const fields = camera.elements;
+  if (!camera.matches(":valid") || ![fields.baseline, fields.fx, fields.fy].every(input => input.valueAsNumber > 0)) {
+    return "Enter positive camera separation and focal lengths, fill in the principal point and confirm alignment.";
+  }
+  if (fields.cx.valueAsNumber >= pair[0].width || fields.cy.valueAsNumber >= pair[0].height) {
+    return "The principal point must be inside the image.";
+  }
+  return "";
+}
+
 function manualInputs(pair) {
-  const issue = stereoPairIssue(pair);
+  const issue = stereoPairIssue(pair) || manualCameraIssue(pair);
   if (issue) throw new Error(issue);
-  if (!form.matches(":valid")) throw new Error("Enter all camera values and both depths, then confirm the stereo pair is rectified.");
-  const geometry = Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, Number(value)]));
+  if (!form.matches(":valid")) throw new Error("Enter both depths in millimeters.");
+  const geometry = Object.fromEntries(Array.from([...new FormData(camera), ...new FormData(form)], ([key, value]) => [key, Number(value)]));
   disparityRange(pair[0].width, pair[0].height, geometry);
   return geometry;
 }
@@ -58,7 +70,7 @@ async function decode(still) {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (active) return;
+  if (active || document.querySelector('[name="geometry"]:checked').value !== "manual") return;
   const pair = currentStereoPair();
   const job = { pair };
   try {
@@ -89,9 +101,9 @@ form.addEventListener("submit", async (event) => {
       try {
         if (data.error) throw new Error(data.error);
         showReconstruction(data.points);
-        const coverage = (100 * data.points.length / (6 * width * height)).toFixed(1);
-        report("Reconstruction shown below · " + coverage + "% valid depth coverage.");
-        document.getElementById("viewer-heading").scrollIntoView({ block: "start" });
+        const coverage = data.points.length / (6 * width * height);
+        report("");
+        document.dispatchEvent(new CustomEvent("reconstructed", { detail: coverage }));
       } catch (error) {
         report(error.message, true);
       } finally {
@@ -113,6 +125,7 @@ function cancelReconstruction() {
 }
 
 cancel.addEventListener("click", cancelReconstruction);
+camera.addEventListener("input", syncReadiness);
 form.addEventListener("input", syncReadiness);
 form.addEventListener("change", syncReadiness);
 document.addEventListener("stereo-pair-change", () => {

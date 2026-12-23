@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.0] - 2026-12-23
 
 ### Added
 
@@ -9,11 +9,24 @@
 - Python/OpenCV checkerboard calibration, reusable calibration JSON, stereo rectification, and metric reconstruction with StereoSGBM.
 - Interactive WebGL point-cloud viewer for reconstruction results and local ASCII PLY files.
 - OpenCV checkerboard pairs and a Middlebury Adirondack stereo pair with adapted calibration for trying the v2 workflow.
-- Guidance for choosing camera geometry, selecting checkerboard inputs, and loading a calibration.
+- A four-step wizard for images, calibration, depth range and 3D results. Back navigation preserves the selected pair, calibration and edited limits.
+- Automatic depth suggestions from a calibrated stereo preview, a 32-bin histogram, editable limits and a warning below 20% valid depth coverage.
+- Two synthetic depth cases and six additional Middlebury scenes with paired images, calibration JSON and [manual versus automatic depth comparisons](datasets/v2/README.md).
+- Python regression tests and Playwright checks for calibration, depth estimates, manual overrides, low coverage and point-cloud framing.
+- A [calibration and troubleshooting FAQ](README.md#frequently-asked-questions), [v2 methodology](methodology/v2/methodology.md) and stereo-camera favicon.
 
 ### Changed
 
 - Show the selected image resolutions and required calibration resolution when they differ.
+- Extend StereoSGBM matching into partially overlapping image borders and validate matches using reverse disparity, neighboring depths and local texture.
+- Organize web samples under `datasets/v2/` and Windows Forms samples under `datasets/legacy/`. Update both desktop projects and runtime sample paths.
+- Move the [2018 methodology](methodology/legacy/methodology.md) into its own directory alongside the v2 documentation.
+
+### Fixed
+
+- Keep the selected calibration filename visible after loading and the calibration picker available with live cameras.
+- Reduce matching resolution when the disparity search exceeds the processing budget, preserving metric depth and reporting coverage at the matching resolution.
+- Fit the point cloud to the visible canvas and recenter it on reset. Repeated reconstructions previously cropped the lower part of the view.
 
 Physical-camera accuracy remains unverified. Point-cloud and depth-map export from reconstruction are pending.
 
@@ -37,5 +50,6 @@ Reconstruction formulas and original experimental results are preserved. See [kn
 
 - Archived the original 2018 undergraduate thesis implementation, including the automatic C# and semi-automatic VB.NET apps and the reported research results.
 
+[2.0.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/firbert96/stereo-vision-3d-reconstruction/tree/v1.0.0

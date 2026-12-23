@@ -46,7 +46,7 @@ The initial design used VB.NET. Chapter III records a later change to C# and the
 | Matrix operations | Math.NET Numerics 4.5.1 (C# application) |
 | 3D visualization | OpenTK 1.1 |
 
-The hardware and software versions above describe the original experiment, not a verified modern installation. See [original-environment.md](original-environment.md) for compatibility information.
+The hardware and software versions above describe the original experiment, not a verified modern installation. See the [compatibility notice](../../README.md#compatibility-notice) for compatibility information.
 
 ## 4. Stereo image acquisition and camera calibration
 
@@ -251,7 +251,7 @@ $$
 X = \frac{x_L Z}{f}, \qquad Y = \frac{y_L Z}{f}
 $$
 
-The archived applications round the calculated coordinates to three decimal places. The expressions reproduce the intended historical model; they do not include explicit principal-point offsets or distortion corrections. In particular, the C# source has a coordinate-assignment inconsistency before these calculations (see [known-issues.md](known-issues.md)).
+The archived applications round the calculated coordinates to three decimal places. The expressions reproduce the intended historical model; they do not include explicit principal-point offsets or distortion corrections. In particular, the C# source has a coordinate-assignment inconsistency before these calculations (see [known-issues.md](../../docs/known-issues.md)).
 
 ### 8.3. Geometric reconstruction and visualization
 
@@ -296,7 +296,7 @@ $$
 | Cube/cuboid reconstruction success rate | 0% | 37.5% |
 | Successful reconstruction trials | 0 | 3 |
 
-Source: Chapter IV, Tables 1–2; Chapter V, conclusions; Appendix VIII. See [original-results.md](original-results.md) for the result summary.
+Source: Chapter IV, Tables 1–2; Chapter V, conclusions; Appendix VIII. See [original-results.md](../../docs/original-results.md) for the result summary.
 
 A complete set of eight vertices did not guarantee a valid geometric reconstruction. The original thesis identifies sensitivity to masking and threshold selection, correspondence assignment, focal length, baseline accuracy, and camera placement as contributing limitations.
 

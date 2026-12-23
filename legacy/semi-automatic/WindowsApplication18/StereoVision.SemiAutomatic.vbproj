@@ -210,8 +210,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\kanan-auto.jpg" />
-    <None Include="..\..\..\datasets\samples\semi-automatic\*.jpg">
-      <Link>datasets\sample\semi-automatic\%(Filename)%(Extension)</Link>
+    <None Include="..\..\..\datasets\legacy\semi-automatic\*.jpg">
+      <Link>datasets\legacy\semi-automatic\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

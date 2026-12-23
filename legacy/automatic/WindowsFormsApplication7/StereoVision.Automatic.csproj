@@ -190,8 +190,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\logo-untar-1.png" />
-    <None Include="..\..\..\datasets\samples\automatic\*.jpg">
-      <Link>datasets\sample\automatic\%(Filename)%(Extension)</Link>
+    <None Include="..\..\..\datasets\legacy\automatic\*.jpg">
+      <Link>datasets\legacy\automatic\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

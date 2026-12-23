@@ -1,0 +1,96 @@
+import { currentStereoPair, stereoPairIssue } from "./app.js";
+import { calibrationIssueForPair, cancelEstimate, prepareRange } from "./calibrated.js";
+import { manualCameraIssue } from "./reconstruction.js";
+
+const byId = id => document.getElementById(id);
+const panels = [...document.querySelectorAll("main > section")];
+const steps = [...document.querySelectorAll(".steps li")];
+const depth = byId("sgbm-form");
+const manual = document.querySelector('[name="geometry"][value="manual"]');
+const pairNext = byId("pair-next");
+const geometryNext = byId("geometry-next");
+let step = 0;
+
+function sync() {
+  const pair = currentStereoPair();
+  const pairIssue = stereoPairIssue(pair);
+  pairNext.disabled = Boolean(pairIssue);
+  byId("pair-summary").textContent = pairIssue || `Both images are ${pair[0].width} × ${pair[0].height} px.`;
+  const issue = pairIssue || (manual.checked ? manualCameraIssue(pair) : calibrationIssueForPair(pair));
+  geometryNext.disabled = Boolean(issue);
+  byId("geometry-issue").textContent = issue || "Camera settings ready.";
+  byId("reconstruct").hidden = !manual.checked;
+  byId("manual-readiness").hidden = !manual.checked;
+  byId("reconstruct-calibrated").hidden = manual.checked;
+  byId("sgbm-readiness").hidden = manual.checked;
+}
+
+function showStep(index, standalone = false) {
+  step = index;
+  if (index === 2) prepareRange(manual.checked);
+  else cancelEstimate();
+  if (standalone) byId("coverage-warning").hidden = true;
+  panels.forEach((panel, i) => { panel.hidden = i !== index; });
+  steps.forEach((item, i) => {
+    if (i === index) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+    item.classList.toggle("complete", i < index);
+  });
+  document.querySelector(".steps").hidden = standalone;
+  byId("open-viewer").hidden = index !== 0;
+  byId("viewer-back").hidden = standalone;
+  byId("cloud-example").hidden = !standalone;
+  byId("cloud-file").closest("label").hidden = !standalone;
+  byId("new-pair").textContent = standalone ? "← Back to images" : "Choose another pair";
+  byId("sgbm-status").textContent = "";
+  byId("reconstruction-status").textContent = "";
+  sync();
+  const heading = panels[index].querySelector("h2");
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener("stereo-pair-change", sync);
+document.addEventListener("calibration-change", sync);
+byId("manual-form").addEventListener("input", sync);
+for (const option of document.querySelectorAll('[name="geometry"]')) {
+  option.addEventListener("change", () => {
+    // Enter submits the first button in DOM order, including hidden buttons.
+    const inactive = byId(manual.checked ? "reconstruct-calibrated" : "reconstruct");
+    depth.querySelector("footer").append(inactive);
+    sync();
+  });
+}
+pairNext.addEventListener("click", () => showStep(1));
+geometryNext.addEventListener("click", () => showStep(2));
+for (const back of document.querySelectorAll("[data-back]")) {
+  back.addEventListener("click", () => {
+    byId("cancel-calibrated").click();
+    byId("cancel-reconstruction").click();
+    showStep(step - 1);
+  });
+}
+
+depth.addEventListener("input", () => {
+  byId("cancel-calibrated").click();
+  byId("cancel-reconstruction").click();
+  byId("sgbm-status").textContent = "";
+  byId("reconstruction-status").textContent = "";
+  const near = depth.elements.near.valueAsNumber;
+  const far = depth.elements.far.valueAsNumber;
+  byId("range-summary").textContent = near > 0 && far > near
+    ? `Keep points from ${near / 10} to ${far / 10} cm in front of the cameras.` : "";
+});
+document.addEventListener("reconstructed", event => {
+  byId("coverage-warning").hidden = event.detail >= 0.2;
+  byId("coverage").textContent = `${depth.elements.near.value}–${depth.elements.far.value} mm · ${(100 * event.detail).toFixed(1)}% valid depth coverage`;
+  showStep(3);
+});
+byId("open-viewer").addEventListener("click", () => {
+  byId("coverage").textContent = "";
+  showStep(3, true);
+});
+byId("viewer-back").addEventListener("click", () => showStep(2));
+byId("new-pair").addEventListener("click", () => showStep(0));
+sync();

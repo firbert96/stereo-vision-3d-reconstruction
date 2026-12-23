@@ -24,7 +24,7 @@ let cameraTask = false;
 let cameraRevision = 0;
 
 export function currentStereoPair() {
-  return views.map((view) => live ? (previewing ? null : view.captured) : view.selected);
+  return views.map((view) => live ? (previewing || cameraTask ? null : view.captured) : view.selected);
 }
 
 export function stereoPairIssue([left, right]) {
@@ -81,7 +81,9 @@ function renderViews() {
 function reportPair() {
   const [left, right] = views.map((view) => live ? view.captured : view.selected);
   if (!left || !right) {
-    report(live ? "Find cameras to start a live preview." : "Select a left and right image.");
+    if (live) report("Find cameras to start a live preview.");
+    else if (left || right) report("Select the " + (left ? "right" : "left") + " image.");
+    else report("Select a left and right image.");
   } else if (left.width !== right.width || left.height !== right.height) {
     report("Image sizes differ. Both views must have the same width and height.", true);
   } else {
@@ -268,7 +270,7 @@ for (const option of document.querySelectorAll('[name="source"]')) {
     if (!live) closePreview();
     byId("file-help").hidden = live;
     byId("camera-controls").hidden = !live;
-    for (const control of document.querySelectorAll(".file-control")) control.hidden = live;
+    for (const input of [byId("left-file"), byId("right-file")]) input.closest("label").hidden = live;
     for (const control of document.querySelectorAll(".device-control")) control.hidden = !live;
     renderViews();
     reportPair();
