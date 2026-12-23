@@ -10,8 +10,9 @@ const pointers = new Map();
 let renderer;
 let vertices;
 let revision = 0;
-let yaw = -0.35;
-let pitch = 0.25;
+let yaw = 0;
+let pitch = 0;
+let framingPoints;
 let zoom = 1;
 
 function makeRenderer() {
@@ -24,6 +25,7 @@ function makeRenderer() {
       attribute vec3 color;
       uniform vec2 angles;
       uniform vec2 scale;
+      uniform vec2 center;
       uniform float pointSize;
       varying vec3 pointColor;
       void main() {
@@ -33,7 +35,7 @@ function makeRenderer() {
                             -sy * position.x + cy * position.z);
         vec3 view = vec3(rotated.x, cp * rotated.y - sp * rotated.z,
                          sp * rotated.y + cp * rotated.z);
-        gl_Position = vec4(view.xy * scale, view.z * 0.5, 1.0);
+        gl_Position = vec4((view.xy - center) * scale, -view.z * 0.5, 1.0);
         gl_PointSize = pointSize;
         pointColor = color;
       }`],
@@ -76,22 +78,51 @@ function makeRenderer() {
     gl,
     angles: gl.getUniformLocation(program, "angles"),
     scale: gl.getUniformLocation(program, "scale"),
+    center: gl.getUniformLocation(program, "center"),
     size: gl.getUniformLocation(program, "pointSize"),
+  };
+}
+
+function projectedBounds() {
+  // Use the visible projection, trimming isolated points at each extreme.
+  const xs = new Float32Array(framingPoints.length / 3);
+  const ys = new Float32Array(xs.length);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  for (let i = 0; i < xs.length; i++) {
+    const x = framingPoints[3 * i];
+    const y = framingPoints[3 * i + 1];
+    const z = framingPoints[3 * i + 2];
+    xs[i] = cy * x + sy * z;
+    ys[i] = cp * y - sp * (-sy * x + cy * z);
+  }
+  xs.sort();
+  ys.sort();
+  const trim = Math.floor(xs.length * 0.005);
+  const last = xs.length - 1 - trim;
+  return {
+    x: (xs[trim] + xs[last]) / 2,
+    y: (ys[trim] + ys[last]) / 2,
+    width: xs[last] - xs[trim],
+    height: ys[last] - ys[trim],
   };
 }
 
 function draw() {
   if (!renderer || !vertices) return;
+  if (!canvas.clientWidth || !canvas.clientHeight) return;
   const { gl, angles, scale, size } = renderer;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
   const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
-  const span = Math.min(width, height) * 0.5 * zoom;
+  const bounds = projectedBounds();
+  const span = 1.84 * zoom / Math.max(bounds.width / width, bounds.height / height, 1e-8);
   gl.viewport(0, 0, width, height);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform2f(angles, yaw, pitch);
+  gl.uniform2f(renderer.center, bounds.x, bounds.y);
   gl.uniform2f(scale, span / width, span / height);
   gl.uniform1f(size, Math.max(2, 2.5 * ratio));
   gl.drawArrays(gl.POINTS, 0, vertices.length / 6);
@@ -103,8 +134,8 @@ function report(message, error = false) {
 }
 
 function resetView() {
-  yaw = -0.35;
-  pitch = 0.25;
+  yaw = 0;
+  pitch = 0;
   zoom = 1;
   draw();
 }
@@ -114,6 +145,12 @@ function show(cloud, label) {
   const { gl } = renderer;
   gl.bufferData(gl.ARRAY_BUFFER, cloud, gl.STATIC_DRAW);
   vertices = cloud;
+  const samples = Math.min(8192, cloud.length / 6);
+  framingPoints = new Float32Array(samples * 3);
+  for (let i = 0; i < samples; i++) {
+    const offset = Math.floor(i * (cloud.length / 6) / samples) * 6;
+    framingPoints.set(cloud.subarray(offset, offset + 3), i * 3);
+  }
   canvas.hidden = false;
   placeholder.hidden = true;
   help.hidden = false;

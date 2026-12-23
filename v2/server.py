@@ -11,7 +11,7 @@ import cv2
 from flask import Flask, Response, abort, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from stereo_engine import calibrate, decode_image, reconstruct
+from stereo_engine import calibrate, decode_image, estimate_depth, reconstruct
 
 
 app = Flask(__name__, static_folder=Path(__file__).parent / "public", static_url_path="")
@@ -74,15 +74,27 @@ def calibrate_pair():
     return jsonify(calibrate(request.files.getlist("left"), request.files.getlist("right"), columns, rows, square_mm))
 
 
-@app.post("/api/reconstruct")
-def reconstruct_pair():
+def stereo_inputs():
     try:
         left_file, right_file = request.files["left"], request.files["right"]
         calibration = json.loads(request.form["calibration"])
+    except (KeyError, ValueError) as error:
+        raise ValueError("Provide a stereo pair and calibration JSON.") from error
+    return decode_image(left_file), decode_image(right_file), calibration
+
+
+@app.post("/api/estimate-depth")
+def estimate_pair():
+    return jsonify(estimate_depth(*stereo_inputs()))
+
+
+@app.post("/api/reconstruct")
+def reconstruct_pair():
+    try:
         near, far = float(request.form["near"]), float(request.form["far"])
     except (KeyError, ValueError) as error:
-        raise ValueError("Provide a stereo pair, calibration JSON, and near and far depths.") from error
-    points, coverage = reconstruct(decode_image(left_file), decode_image(right_file), calibration, near, far)
+        raise ValueError("Provide near and far depths.") from error
+    points, coverage = reconstruct(*stereo_inputs(), near, far)
     return Response(points.tobytes(), mimetype="application/octet-stream",
                     headers={"X-Valid-Depth-Coverage": str(coverage)})
 

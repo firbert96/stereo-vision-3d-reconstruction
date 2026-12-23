@@ -38,7 +38,7 @@ async function send(path, data, signal) {
   return response;
 }
 
-function useCalibration(value) {
+function useCalibration(value, filename) {
   if (value?.version !== 1 || value.units !== "mm" || !Array.isArray(value.image_size)
       || value.image_size.length !== 2 || !value.image_size.every((size) => Number.isInteger(size) && size > 0)) {
     throw new Error("Choose a version 1 stereo calibration JSON in millimeters.");
@@ -59,7 +59,8 @@ function useCalibration(value) {
   }
   calibration = value;
   download.hidden = false;
-  let message = "Calibration loaded · " + value.image_size.join(" × ") + " px.";
+  let message = (filename ? "Loaded " + filename : "Calibration created")
+    + " · " + value.image_size.join(" × ") + " px.";
   if (Number.isFinite(value.rms_px?.stereo)) {
     message += " Stereo reprojection RMS " + value.rms_px.stereo.toFixed(2) + " px.";
   }
@@ -70,13 +71,13 @@ function useCalibration(value) {
 loadFile.addEventListener("change", async () => {
   const file = loadFile.files[0];
   if (!file) return;
-  loadFile.value = "";
   loadFile.disabled = true;
   syncReadiness();
   try {
     if (file.size > 128 * 1024) throw new Error("Calibration JSON must be smaller than 128 KiB.");
-    useCalibration(JSON.parse(await file.text()));
+    useCalibration(JSON.parse(await file.text()), file.name);
   } catch (error) {
+    loadFile.value = "";
     report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
     loadFile.disabled = false;
@@ -109,7 +110,7 @@ function calibrationIssue() {
   return "";
 }
 
-function calibratedIssue(pair) {
+export function calibrationIssueForPair(pair) {
   if (loadFile.disabled) return "Wait for calibration to finish loading.";
   if (!calibration) return "Load or create a stereo calibration.";
   const [left, right] = pair;
@@ -118,6 +119,12 @@ function calibratedIssue(pair) {
   if (pair.some((image) => image.width !== width || image.height !== height)) {
     return `Selected left image is ${left.width} × ${left.height} px and right image is ${right.width} × ${right.height} px. Both must match the calibration resolution of ${width} × ${height} px.`;
   }
+  return "";
+}
+
+function calibratedIssue(pair) {
+  const issue = calibrationIssueForPair(pair);
+  if (issue) return issue;
   const near = form.elements.near.valueAsNumber;
   const far = form.elements.far.valueAsNumber;
   if (!form.matches(":valid") || !(near > 0 && far > near)) {
@@ -127,6 +134,7 @@ function calibratedIssue(pair) {
 }
 
 function syncReadiness() {
+  document.dispatchEvent(new Event("calibration-change"));
   const calibrationBlocker = calibrationIssue();
   calibrate.disabled = Boolean(calibrating || loadFile.disabled || calibrationBlocker);
   calibrationReadiness.textContent = calibrationBlocker || "Ready to calibrate.";
@@ -171,6 +179,7 @@ calibrationForm.addEventListener("submit", async (event) => {
   report(calibrationStatus, "Detecting checkerboards and calibrating the rig…");
   try {
     useCalibration(await (await send("calibrate", data)).json());
+    loadFile.value = "";
   } catch (error) {
     report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
@@ -179,6 +188,100 @@ calibrationForm.addEventListener("submit", async (event) => {
     syncReadiness();
   }
 });
+
+function stereoData([left, right], data = new FormData()) {
+  data.append("calibration", JSON.stringify(calibration));
+  data.append("left", left.blob, "left");
+  data.append("right", right.blob, "right");
+  return data;
+}
+
+const distribution = document.getElementById("distribution");
+const histogram = document.getElementById("histogram");
+const estimateStatus = document.getElementById("estimate-status");
+let preview;
+let estimate;
+let rangeInputs;
+let edited = false;
+
+function updateHistogram() {
+  if (!estimate) return;
+  const { near, far, counts } = estimate;
+  const binWidth = (far - near) / counts.length;
+  const start = form.elements.near.valueAsNumber;
+  const end = form.elements.far.valueAsNumber;
+  [...histogram.children].forEach((bar, index) => {
+    const low = near + index * binWidth;
+    bar.classList.toggle("excluded", low + binWidth <= start || low >= end);
+  });
+}
+
+function applyRange(near, far) {
+  form.elements.near.value = near;
+  form.elements.far.value = far;
+  form.dispatchEvent(new Event("input"));
+}
+
+form.addEventListener("input", event => {
+  if (event.target !== form) edited = true;
+  updateHistogram();
+});
+document.getElementById("restore-range").addEventListener("click", () => {
+  edited = false;
+  applyRange(estimate.near, estimate.far);
+});
+
+export function cancelEstimate() {
+  preview?.abort();
+  preview = null;
+}
+
+export async function prepareRange(manual) {
+  const pair = currentStereoPair();
+  const inputs = [...pair, manual ? null : calibration];
+  document.getElementById("estimate").hidden = manual;
+  if (inputs.some((value, index) => value !== rangeInputs?.[index])) {
+    rangeInputs = inputs;
+    estimate = null;
+    edited = false;
+    distribution.hidden = true;
+    applyRange("", "");
+  }
+  if (manual || estimate || preview) return;
+  const controller = new AbortController();
+  preview = controller;
+  report(estimateStatus, "Estimating depth from your images… You can also enter distances now.");
+  try {
+    const response = await send("estimate-depth", stereoData(pair), controller.signal);
+    const result = await response.json();
+    if (preview !== controller) return;
+    const { near, far, counts } = result;
+    if (!(near > 0 && far > near) || !Array.isArray(counts) || !counts.length) {
+      throw new Error("No reliable estimate.");
+    }
+    estimate = result;
+    report(estimateStatus, `Suggested range: ${near}–${far} mm. Adjust either limit below.`);
+    document.getElementById("near-label").textContent = near + " mm";
+    document.getElementById("far-label").textContent = far + " mm";
+    const peak = Math.max(...counts);
+    const width = (far - near) / counts.length;
+    const peakStart = near + counts.indexOf(peak) * width;
+    histogram.setAttribute("aria-label", `Estimated depth distribution. Most matches between ${Math.round(peakStart)} and ${Math.round(peakStart + width)} mm.`);
+    histogram.replaceChildren(...counts.map((count, index) => {
+      const bar = document.createElement("span");
+      bar.style.height = 100 * count / peak + "%";
+      bar.title = `${Math.round(near + index * width)}–${Math.round(near + (index + 1) * width)} mm · ${count} matches`;
+      return bar;
+    }));
+    distribution.hidden = false;
+    if (!edited) applyRange(near, far);
+    else updateHistogram();
+  } catch (error) {
+    if (preview === controller) report(estimateStatus, error.message + " Enter both limits manually.", true);
+  } finally {
+    if (preview === controller) preview = null;
+  }
+}
 
 function finish(controller) {
   if (active?.controller !== controller) return;
@@ -189,18 +292,14 @@ function finish(controller) {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (active) return;
+  if (active || document.querySelector('[name="geometry"]:checked').value !== "calibrated") return;
   const pair = currentStereoPair();
   const issue = calibratedIssue(pair);
   if (issue) {
     report(status, issue, true);
     return;
   }
-  const [left, right] = pair;
-  const data = new FormData(form);
-  data.append("calibration", JSON.stringify(calibration));
-  data.append("left", left.blob, "left");
-  data.append("right", right.blob, "right");
+  const data = stereoData(pair, new FormData(form));
   const controller = new AbortController();
   active = { controller, pair };
   run.disabled = true;
@@ -215,8 +314,8 @@ form.addEventListener("submit", async (event) => {
       throw new Error("The OpenCV service returned an invalid point cloud.");
     }
     showReconstruction(new Float32Array(buffer), "OpenCV StereoSGBM reconstruction");
-    report(status, "Reconstruction shown below · " + (100 * coverage).toFixed(1) + "% valid depth coverage.");
-    document.getElementById("viewer-heading").scrollIntoView({ block: "start" });
+    report(status, "");
+    document.dispatchEvent(new CustomEvent("reconstructed", { detail: coverage }));
   } catch (error) {
     if (active?.controller === controller) report(status, error.message, true);
   } finally {
