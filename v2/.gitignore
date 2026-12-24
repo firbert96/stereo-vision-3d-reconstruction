@@ -3,3 +3,8 @@ node_modules/
 .venv/
 .test-deps/
 __pycache__/
+
+/.wasm-build/
+/public/wasm/stereo.js
+/public/wasm/stereo.wasm
+/dist/

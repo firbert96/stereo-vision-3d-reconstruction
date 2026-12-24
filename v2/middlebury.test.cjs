@@ -10,15 +10,14 @@ let server, browser, origin;
 before(async () => {
   // An ephemeral port keeps this test independent of the development server.
   server = spawn(process.env.PYTHON || "python", ["-c", [
-    "from server import app",
-    "from werkzeug.serving import make_server",
-    "server = make_server('127.0.0.1', 0, app)",
+    "from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler",
+    "server = ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler)",
     "print(server.server_port, flush=True)",
     "server.serve_forever()",
-  ].join("\n")], { cwd: __dirname, stdio: ["ignore", "pipe", "inherit"] });
+  ].join("\n")], { cwd: path.join(__dirname, process.env.STEREO_ASSETS || "public"), stdio: ["ignore", "pipe", "inherit"] });
   const [port] = await Promise.race([
     once(server.stdout, "data"),
-    once(server, "exit").then(() => { throw new Error("Flask failed to start"); }),
+    once(server, "exit").then(() => { throw new Error("Static server failed to start"); }),
   ]);
   origin = "http://127.0.0.1:" + port.toString().trim();
   browser = await chromium.launch({
@@ -51,15 +50,24 @@ assert np.ptp(rows) > mask.shape[0] * 0.6
 `], { input: screenshot });
 }
 
-for (const [scene, near, far, minimumCoverage] of [
+const scenes = [
   ["motorcycle", 1800, 5800, 0.73],
   ["piano", 1300, 3600, 0.69],
   ["backpack", 1900, 3800, 0.67],
-]) {
+  ["recycle", 1100, 2900, 0.66],
+  ["shelves", 2200, 4700, 0.56],
+  ["playroom", 2100, 5100, 0.45],
+];
+for (const [scene, near, far, minimumCoverage] of scenes) {
   test(`Reconstruct ${scene} with saved calibration`, async t => {
     const page = await browser.newPage();
     t.after(() => page.close());
     const folder = path.resolve(__dirname, "../datasets/v2/middlebury-" + scene);
+    const uploads = [];
+    page.on("request", request => {
+      if (request.method() === "POST" || request.url().includes("/api/")) uploads.push(request.url());
+    });
+    await page.route("**/api/**", route => route.abort());
     await page.goto(origin);
     for (const side of ["left", "right"]) {
       await page.setInputFiles("#" + side + "-file", path.join(folder, side + ".png"));
@@ -93,13 +101,11 @@ for (const [scene, near, far, minimumCoverage] of [
     }
     await page.fill("[name=near]", String(near));
     await page.fill("[name=far]", String(far));
-    const response = page.waitForResponse(origin + "/api/reconstruct");
     await page.click("#reconstruct-calibrated");
-    const result = await response;
-    assert.equal(result.status(), 200);
-    const coverage = Number(result.headers()["x-valid-depth-coverage"]);
+    await page.locator("#cloud-canvas").waitFor({ state: "visible", timeout: 90000 });
+    assert.deepEqual(uploads, []);
+    const coverage = Number((await page.innerText("#coverage")).match(/([\d.]+)%/)[1]) / 100;
     assert.ok(coverage >= minimumCoverage && coverage <= 1, `Unexpected coverage ${coverage}`);
-    await page.locator("#cloud-canvas").waitFor({ state: "visible" });
     assert.equal(await page.isVisible("#coverage-warning"), false);
     await checkFraming(page);
     assert.equal(await page.innerText("#coverage"),
@@ -112,7 +118,7 @@ for (const [scene, near, far, minimumCoverage] of [
   });
 }
 
-test("A delayed estimate preserves edits and a failed estimate allows manual entry", async t => {
+test("Retry after engine failure preserves edits and unreliable estimates allow manual entry", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
   const folder = path.resolve(__dirname, "../datasets/v2/synthetic-close");
@@ -124,11 +130,25 @@ test("A delayed estimate preserves edits and a failed estimate allows manual ent
   await page.setInputFiles("#calibration-file", path.join(folder, "calibration.json"));
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/estimate-depth", async route => {
+  // Substitute only the compiled module. Keep the browser worker and image decoding real.
+  let attempt = 0;
+  await page.route("**/wasm/stereo.js", async route => {
+    if (++attempt === 1) return route.abort();
     await pending;
-    await route.continue();
+    const result = attempt === 2 ? { near: 400, far: 1200, counts: [1, 2] } : "No reliable estimate.";
+    await route.fulfill({ contentType: "text/javascript", body: `
+      export default () => ({
+        _malloc: () => 1, HEAPU8: new Uint8Array(16 * 1024 * 1024),
+        process: () => (${JSON.stringify(result)})
+      });
+    ` });
   });
   await page.click("#geometry-next");
+  await page.waitForSelector("#retry-estimate", { timeout: 10000 });
+  const message = await page.innerText("#estimate-status");
+  assert.match(message, /Could not start OpenCV/);
+  assert.doesNotMatch(message, /manually/);
+  await page.click("#retry-estimate");
   await page.fill("[name=near]", "420");
   await page.fill("[name=far]", "1100");
   release();
@@ -136,9 +156,6 @@ test("A delayed estimate preserves edits and a failed estimate allows manual ent
   assert.equal(await page.inputValue("[name=near]"), "420");
   assert.equal(await page.inputValue("[name=far]"), "1100");
   await page.click("#sgbm-form [data-back]");
-  await page.route("**/api/estimate-depth", route => route.fulfill({
-    status: 400, json: { error: "Too few consistent matches." },
-  }));
   await page.click('[aria-labelledby="geometry-heading"] [data-back]');
   for (const side of ["left", "right"]) {
     await page.setInputFiles("#" + side + "-file", path.join(folder, "../synthetic-far", side + ".png"));
@@ -146,8 +163,62 @@ test("A delayed estimate preserves edits and a failed estimate allows manual ent
   await page.click("#pair-next");
   await page.click("#geometry-next");
   await page.getByText(/Enter both limits manually/).waitFor();
+  assert.equal(await page.isVisible("#retry-estimate"), false);
   assert.equal(await page.inputValue("[name=near]"), "");
   await page.fill("[name=near]", "500");
   await page.fill("[name=far]", "1000");
   assert.equal(await page.isEnabled("#reconstruct-calibrated"), true);
 });
+
+// Set MIDDLEBURY_REFS to the directory containing Scene-calib.txt and Scene-disp0.pfm.
+if (process.env.MIDDLEBURY_REFS) {
+  const fs = require("node:fs");
+  // Native OpenCV 4.14 manual-range baseline: MAE (mm), reference coverage (%).
+  const baseline = {
+    motorcycle: [21.785, 75.931], piano: [27.229, 72.274], backpack: [20.048, 69.509],
+    recycle: [11.264, 69.165], shelves: [28.838, 57.880], playroom: [20.679, 46.899],
+    adirondack: [19.344, 58.622],
+  };
+  for (const [scene, near, far] of [...scenes, ["adirondack", 1500, 3500]]) {
+    test(`Measure depth accuracy for ${scene}`, async t => {
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      const folder = path.resolve(__dirname, "../datasets/v2/middlebury-" + scene);
+      const suffix = scene === "adirondack" ? "-half" : "";
+      const calibration = path.join(folder, "calibration" + suffix + ".json");
+      await page.goto(origin);
+      for (const side of ["left", "right"]) {
+        await page.setInputFiles("#" + side + "-file", path.join(folder, side + suffix + ".png"));
+      }
+      const ready = page.waitForEvent("download", { timeout: 120000 });
+      ready.catch(() => {});
+      const coverage = await page.evaluate(async ({ calibration, near, far }) => {
+        const { runStereo } = await import("./wasm-client.js");
+        const left = document.querySelector("#left-file").files[0];
+        const right = document.querySelector("#right-file").files[0];
+        const result = await runStereo({ operation: "reconstruct", left, right, calibration, near, far });
+        const link = document.createElement("a");
+        link.download = "cloud.bin";
+        link.href = URL.createObjectURL(new Blob([result.points]));
+        link.click();
+        return result.coverage;
+      }, { calibration: JSON.parse(fs.readFileSync(calibration, "utf8")), near, far });
+      const cloud = await (await ready).path();
+      const metrics = JSON.parse(execFileSync(process.env.PYTHON || "python", [
+        path.join(__dirname, "score_middlebury.py"), process.env.MIDDLEBURY_REFS, scene, cloud, calibration,
+      ], { encoding: "utf8" }));
+      console.log("DEPTH", JSON.stringify({ scene, near, far, coverage, ...metrics }));
+      // The sparse-scene pass must beat the original browser build on both axes.
+      const sparseBaseline = { shelves: [28.802, 97.469, 57.871], playroom: [20.684, 102.610, 46.895] };
+      if (sparseBaseline[scene]) {
+        const [oldMae, oldRmse, oldCoverage] = sparseBaseline[scene];
+        assert.ok(metrics.reference_coverage_pct > oldCoverage, "No reference coverage gain");
+        assert.ok(metrics.mae_mm <= oldMae && metrics.rmse_mm <= oldRmse, "Depth error increased");
+      }
+      const [mae, referenceCoverage] = baseline[scene];
+      assert.ok(metrics.mae_mm <= mae + 1, `MAE increased to ${metrics.mae_mm} mm`);
+      assert.ok(metrics.reference_coverage_pct >= referenceCoverage - 1,
+        `Reference coverage dropped to ${metrics.reference_coverage_pct}%`);
+    });
+  }
+}

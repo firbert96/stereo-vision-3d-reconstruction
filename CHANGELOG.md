@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.1.0] - 2026-12-24
+
+### Added
+
+- Browser-local OpenCV WebAssembly for calibrated stereo reconstruction, depth previews, and cancellable jobs.
+- A built-in stereo sample with matching calibration and editable 500–1000 mm depth limits.
+- Automatic dual-rear camera checks with a sequential capture fallback.
+- Seven-scene Middlebury depth accuracy and coverage regression tests.
+
+### Changed
+
+- Improve reference coverage from 46.90% to 48.76% on Playroom and from 57.87% to 58.26% on Shelves while reducing mean absolute depth error.
+- Tree shake and minify frontend assets, and load OpenCV and sample images on demand.
+- Deploy the production build to Cloudflare Workers with a custom domain configuration.
+
+### Fixed
+
+- Show camera previews as streams start and release them on cancellation.
+- Allow retries after an OpenCV startup failure and preserve edited depth limits.
+
+Browser checkerboard calibration can fail on some inputs. Physical dual-rear camera capture remains unverified. See [known issues](docs/known-issues.md).
+
 ## [2.0.0] - 2026-12-23
 
 ### Added

@@ -1,5 +1,11 @@
 {
   "name": "stereo-reconstruction-v2",
   "compatibility_date": "2026-12-11",
-  "assets": { "directory": "./public" }
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "stereo.firbert.my.id", "custom_domain": true }
+  ],
+  "build": { "command": "npm run build" },
+  "assets": { "directory": "./dist" }
 }

@@ -1,3 +1,20 @@
+# Stereo Reconstruction v2.1 development
+
+The calibrated workflow in this checkout runs OpenCV in a browser worker. It requires WebAssembly SIMD, a local HTTP server and both generated engine files. The v2.0 service instructions below describe the previous release.
+
+From the repository root, use Bash with an activated Emscripten toolchain, CMake, Ninja and the OpenCV 4.14.0 source tree.
+
+```bash
+OPENCV_SRC=/absolute/path/to/opencv-4.14.0 bash v2/engine/build.sh
+python -m http.server 8000 --bind 127.0.0.1 --directory v2/public
+```
+
+Open http://127.0.0.1:8000/ and use a [sample pair and calibration](../datasets/v2/README.md). Include both `public/wasm/stereo.js` and `public/wasm/stereo.wasm` from the same build when serving the site. If OpenCV fails to start, check that both files load and select **Retry estimate**. Entering limits manually helps when matching yields no reliable estimate. Reconstruction still requires a working engine.
+
+The retry test uses a substitute engine and runs without a build. With Playwright, Chromium and Python available, run `node --test --test-name-pattern="Retry after" v2/middlebury.test.cjs`. Run the full file after building to check real Middlebury reconstructions. See the [Middlebury benchmark](MIDDLEBURY.md) to measure depth error against reference disparities.
+
+---
+
 # Stereo Reconstruction v2.0.0
 
 [Frequently asked questions](../README.md#frequently-asked-questions) · [Reconstruction methodology](../methodology/v2/methodology.md)
@@ -85,3 +102,9 @@ node --test middlebury.test.cjs
 ```
 
 The Playwright suite starts Flask on a temporary local port and reconstructs Motorcycle, Piano and Backpack. It checks minimum coverage of 73%, 69% and 67% respectively, verifies the visible result and checks that Back preserves the depth limits and calibration file. The [dataset guides](../datasets/v2/README.md) report separate comparisons against ground truth.
+
+## Production build (v2.1)
+
+Build OpenCV with the v2.1 instructions above. From `v2/`, install the locked frontend dependencies with `npm ci`, then run `npm run build`. Wrangler runs this build before deploying `dist/`. The build minifies and tree shakes the frontend and keeps reconstruction workers as separate entry points. OpenCV loads on demand.
+
+Set `STEREO_ASSETS=dist` in the test environment to test the production assets with `node --test camera.test.cjs middlebury.test.cjs wasm-client.test.mjs`. Set `MIDDLEBURY_REFS` as described in [the benchmark guide](MIDDLEBURY.md) to enable numerical checks.

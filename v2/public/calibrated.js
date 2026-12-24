@@ -1,4 +1,4 @@
-import { stereoApiOrigin } from "./api-config.js";
+import { runStereo, StereoStartupError } from "./wasm-client.js";
 import { currentStereoPair } from "./app.js";
 import { showReconstruction } from "./viewer.js";
 
@@ -23,22 +23,7 @@ function report(element, message, error = false) {
   element.dataset.error = String(error);
 }
 
-async function send(path, data, signal) {
-  let response;
-  try {
-    response = await fetch(stereoApiOrigin.replace(/\/$/, "") + "/api/" + path, { method: "POST", body: data, signal });
-  } catch (error) {
-    if (error.name === "AbortError") throw error;
-    throw new Error("Could not reach the OpenCV service. Check that it is running and allows this frontend origin.");
-  }
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    throw new Error(result?.error || "The OpenCV service did not accept the request. Check the API configuration.");
-  }
-  return response;
-}
-
-function useCalibration(value, filename) {
+export function useCalibration(value, filename) {
   if (value?.version !== 1 || value.units !== "mm" || !Array.isArray(value.image_size)
       || value.image_size.length !== 2 || !value.image_size.every((size) => Number.isInteger(size) && size > 0)) {
     throw new Error("Choose a version 1 stereo calibration JSON in millimeters.");
@@ -66,6 +51,15 @@ function useCalibration(value, filename) {
   }
   if (value.skipped_pairs?.length) message += " Skipped pairs " + value.skipped_pairs.join(", ") + ".";
   report(calibrationStatus, message);
+}
+
+export function clearSampleCalibration(value) {
+  if (calibration !== value) return;
+  calibration = undefined;
+  download.hidden = true;
+  report(calibrationStatus, "");
+  document.dispatchEvent(new Event("calibration-change"));
+  syncReadiness();
 }
 
 loadFile.addEventListener("change", async () => {
@@ -168,17 +162,19 @@ calibrationForm.addEventListener("submit", async (event) => {
   }
   const left = orderedFiles("left");
   const right = orderedFiles("right");
-  const data = new FormData(calibrationForm);
-  data.delete("left");
-  data.delete("right");
-  for (const file of left) data.append("left", file);
-  for (const file of right) data.append("right", file);
+  const fields = calibrationForm.elements;
+  const data = {
+    operation: "calibrate", left, right,
+    columns: fields.columns.valueAsNumber,
+    rows: fields.rows.valueAsNumber,
+    square_mm: fields.square_mm.valueAsNumber,
+  };
   calibrating = true;
   loadFile.disabled = true;
   syncReadiness();
   report(calibrationStatus, "Detecting checkerboards and calibrating the rig…");
   try {
-    useCalibration(await (await send("calibrate", data)).json());
+    useCalibration(await runStereo(data));
     loadFile.value = "";
   } catch (error) {
     report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
@@ -189,11 +185,8 @@ calibrationForm.addEventListener("submit", async (event) => {
   }
 });
 
-function stereoData([left, right], data = new FormData()) {
-  data.append("calibration", JSON.stringify(calibration));
-  data.append("left", left.blob, "left");
-  data.append("right", right.blob, "right");
-  return data;
+function stereoData([left, right], operation) {
+  return { operation, calibration, left: left.blob, right: right.blob };
 }
 
 const distribution = document.getElementById("distribution");
@@ -236,24 +229,33 @@ export function cancelEstimate() {
   preview = null;
 }
 
-export async function prepareRange(manual) {
+const retryEstimate = document.getElementById("retry-estimate");
+retryEstimate.addEventListener("click", () => prepareRange(false));
+
+export async function prepareRange(manual, preset) {
   const pair = currentStereoPair();
   const inputs = [...pair, manual ? null : calibration];
+  preset = !manual && preset?.calibration === calibration ? preset.range : null;
   document.getElementById("estimate").hidden = manual;
   if (inputs.some((value, index) => value !== rangeInputs?.[index])) {
     rangeInputs = inputs;
     estimate = null;
     edited = false;
     distribution.hidden = true;
-    applyRange("", "");
+    applyRange(preset ? preset[0] : "", preset ? preset[1] : "");
+  }
+  if (preset) {
+    retryEstimate.hidden = true;
+    report(estimateStatus, "Sample preset: 500–1000 mm. Adjust either limit below.");
+    return;
   }
   if (manual || estimate || preview) return;
   const controller = new AbortController();
   preview = controller;
+  retryEstimate.hidden = true;
   report(estimateStatus, "Estimating depth from your images… You can also enter distances now.");
   try {
-    const response = await send("estimate-depth", stereoData(pair), controller.signal);
-    const result = await response.json();
+    const result = await runStereo(stereoData(pair, "estimate-depth"), controller.signal);
     if (preview !== controller) return;
     const { near, far, counts } = result;
     if (!(near > 0 && far > near) || !Array.isArray(counts) || !counts.length) {
@@ -277,7 +279,10 @@ export async function prepareRange(manual) {
     if (!edited) applyRange(near, far);
     else updateHistogram();
   } catch (error) {
-    if (preview === controller) report(estimateStatus, error.message + " Enter both limits manually.", true);
+    if (preview !== controller) return;
+    const startupFailed = error instanceof StereoStartupError;
+    retryEstimate.hidden = !startupFailed;
+    report(estimateStatus, startupFailed ? error.message : error.message + " Enter both limits manually.", true);
   } finally {
     if (preview === controller) preview = null;
   }
@@ -299,21 +304,21 @@ form.addEventListener("submit", async (event) => {
     report(status, issue, true);
     return;
   }
-  const data = stereoData(pair, new FormData(form));
+  cancelEstimate();
+  retryEstimate.hidden = true;
+  if (!estimate) report(estimateStatus, "");
+  const data = stereoData(pair, "reconstruct");
+  data.near = form.elements.near.valueAsNumber;
+  data.far = form.elements.far.valueAsNumber;
   const controller = new AbortController();
   active = { controller, pair };
   run.disabled = true;
   cancel.hidden = false;
   report(status, "Rectifying images and matching with StereoSGBM…");
   try {
-    const response = await send("reconstruct", data, controller.signal);
-    const coverage = Number.parseFloat(response.headers.get("X-Valid-Depth-Coverage"));
-    const buffer = await response.arrayBuffer();
+    const { coverage, points } = await runStereo(data, controller.signal);
     if (active?.controller !== controller) return;
-    if (!buffer.byteLength || buffer.byteLength % 24 || !Number.isFinite(coverage) || coverage <= 0 || coverage > 1) {
-      throw new Error("The OpenCV service returned an invalid point cloud.");
-    }
-    showReconstruction(new Float32Array(buffer), "OpenCV StereoSGBM reconstruction");
+    showReconstruction(points, "OpenCV StereoSGBM reconstruction");
     report(status, "");
     document.dispatchEvent(new CustomEvent("reconstructed", { detail: coverage }));
   } catch (error) {
