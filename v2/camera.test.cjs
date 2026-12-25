@@ -19,7 +19,8 @@ before(async () => {
 });
 after(async () => { server?.kill(); await browser?.close(); });
 
-for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
+const relativeCases = process.env.STEREO_REAL_WASM === "1" ? ["relative", "still", "photos"] : [];
+for (const mode of ["phone", "one", "busy", "dual", "cancel", ...relativeCases]) {
   test("Camera preview and capture: " + mode, async t => {
     const page = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true });
     t.after(() => page.close());
@@ -43,19 +44,73 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
         if (id && mode === "cancel") await new Promise(resolve => { window.finishOpen = resolve; });
         return stream;
       };
+      if (mode === "relative" || mode === "still") {
+        const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+        let shot = 0;
+        CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+          if (!(source instanceof HTMLVideoElement)) return drawImage.call(this, source, ...args);
+          const right = shot++ === 1 && mode === "relative";
+          const { width, height } = this.canvas;
+          this.fillStyle = "#303030";
+          this.fillRect(0, 0, width, height);
+          let seed = 1729;
+          const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+          // Identical texture patches lie at several depths, so a sideways translation
+          // shifts them by different disparities with no vertical motion.
+          for (let y = 70; y < height - 45; y += 62) {
+            for (let x = 105; x < width - 45; x += 75) {
+              const shift = 25 + Math.floor(random() * 30);
+              for (let row = 0; row < 36; row += 3) {
+                for (let column = 0; column < 36; column += 3) {
+                  const shade = Math.floor(random() * 256);
+                  this.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
+                  this.fillRect(x + column - (right ? shift : 0), y + row, 3, 3);
+                }
+              }
+            }
+          }
+        };
+      }
       const play = HTMLVideoElement.prototype.play;
       HTMLVideoElement.prototype.play = function() {
         if (!this.getClientRects().length) throw new Error("Video is hidden");
         return play.call(this);
       };
     }, mode);
+    if (mode === "photos") {
+      for (const side of ["left", "right"]) {
+        await page.route("**/relative-fixture/" + side + ".png", route => route.fulfill({
+          path: path.join(__dirname, "../datasets/v2/middlebury-motorcycle", side + ".png"),
+        }));
+      }
+    }
     await page.goto(origin);
+    if (mode === "photos") {
+      await page.evaluate(async () => {
+        const photos = await Promise.all(["left", "right"].map(async side =>
+          createImageBitmap(await (await fetch("/relative-fixture/" + side + ".png")).blob())));
+        const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+        let shot = 0;
+        CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+          if (!(source instanceof HTMLVideoElement)) return drawImage.call(this, source, ...args);
+          const photo = photos[shot++];
+          const { width, height } = this.canvas;
+          const scale = Math.min(width / photo.width, height / photo.height);
+          drawImage.call(this, photo, (width - photo.width * scale) / 2, (height - photo.height * scale) / 2,
+            photo.width * scale, photo.height * scale);
+        };
+      });
+    }
     await page.check('[name=source][value=cameras]');
-    await page.click("#find-cameras");
-    await page.waitForSelector("#start-preview:enabled");
-    assert.equal(await page.inputValue("#right-camera"), "");
-    if (["busy","dual"].includes(mode)) await page.selectOption("#right-camera","second");
-    await page.click("#start-preview");
+    if (relativeCases.includes(mode)) {
+      await page.click("#one-camera");
+    } else {
+      await page.click("#find-cameras");
+      await page.waitForSelector("#start-preview:enabled");
+      assert.equal(await page.inputValue("#right-camera"), "");
+      if (["busy","dual"].includes(mode)) await page.selectOption("#right-camera","second");
+      await page.click("#start-preview");
+    }
     if (mode === "cancel") {
       await page.waitForFunction(() => window.finishOpen);
       await page.click("#stop-preview");
@@ -75,6 +130,18 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
       for (const side of ["left","right"]) await page.waitForSelector("#" + side + "-image:visible");
     }
     await page.waitForFunction(() => window.tracks.every(t => t.readyState === "ended"));
+    if (relativeCases.includes(mode)) {
+      await page.getByRole("button", { name: "Build 3D shape" }).click();
+      if (mode !== "still") {
+        await page.waitForSelector("#cloud-canvas:visible");
+        assert.match(await page.innerText("#coverage"), /Relative scale/);
+        assert.ok(await page.isHidden("#geometry-heading"));
+        assert.ok(await page.isHidden("#depth-heading"));
+      } else {
+        await page.getByText(/Retake both photos/).waitFor();
+        assert.ok(await page.isHidden("#cloud-canvas"));
+      }
+    }
     if (mode === "dual") {
       const first = await page.inputValue("#left-camera");
       const imageSize = await page.locator("#left-image").evaluate(image => [image.naturalWidth, image.naturalHeight]);
@@ -98,13 +165,14 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
       };
       await page.click("#pair-next");
       assert.ok(await page.isChecked('[name=geometry][value=manual]'));
-      await page.check('[name=geometry][value=calibrated]');
+      assert.match(await page.innerText("#manual-rectification-status"), /No matching calibration/);
+      await page.click("#load-live-calibration");
+      assert.ok(await page.isChecked('[name=geometry][value=calibrated]'));
       assert.ok(await page.isDisabled("#geometry-next"));
       await page.setInputFiles("#calibration-file", {
         name: "rig.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(calibration)),
       });
-      await page.click("#remember-calibration");
-      assert.match(await page.innerText("#calibration-values"), /75.00 mm/);
+      await page.getByText(/Camera separation 75.00 mm/).waitFor();
 
       // Exercise the real worker protocol with a deterministic OpenCV module.
       if (!realEngine) await page.route("**/wasm/stereo.js", route => route.fulfill({
@@ -165,6 +233,7 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
       await page.getByText("Received rectified captures", {exact: true}).waitFor();
       await page.locator('#sgbm-form [data-back]').click();
       await page.check('[name=geometry][value=calibrated]');
+      await page.click("#remember-calibration");
 
       for (const [left, right, matches] of [
         ["second", first, false],
@@ -177,12 +246,12 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
         await page.click("#start-preview");
         await page.click("#capture");
         if (!right) await page.getByRole("button", { name: "Capture right", exact: true }).click();
-        await page.click("#pair-next");
-        assert.equal(await page.isEnabled("#geometry-next"), matches);
-        assert.equal(await page.isVisible("#calibration-values"), matches);
-        if (!right) {
-          assert.match(await page.innerText("#calibration-camera"), /took both photos/);
-          await page.check('[name=geometry][value=manual]');
+        if (right) {
+          await page.click("#pair-next");
+          assert.equal(await page.isEnabled("#geometry-next"), matches);
+          assert.equal(await page.isVisible("#calibration-values"), matches);
+        } else {
+          await page.getByRole("button", { name: "Build 3D shape" }).waitFor();
           assert.equal(await page.inputValue('[name=fx]'), "");
           assert.ok(!await page.isChecked("#manual-alignment"));
         }

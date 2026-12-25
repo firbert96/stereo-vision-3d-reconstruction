@@ -1,6 +1,8 @@
-import { currentStereoPair, stereoPairIssue, setSamplePair } from "./app.js";
-import { calibrationIssueForPair, cancelEstimate, prepareRange, useCalibration, clearSampleCalibration } from "./calibrated.js";
+import { currentStereoPair, stereoPairIssue, setSamplePair, cameraCalibrationContext } from "./app.js";
+import { calibrationIssueForPair, cancelEstimate, prepareRange, useCalibration, clearSampleCalibration, savedPhoneLens } from "./calibrated.js";
 import { manualCameraIssue } from "./reconstruction.js";
+import { runStereo } from "./wasm-client.js";
+import { showReconstruction } from "./viewer.js";
 
 const byId = id => document.getElementById(id);
 const panels = [...document.querySelectorAll("main > section")];
@@ -9,6 +11,57 @@ const depth = byId("sgbm-form");
 const manual = document.querySelector('[name="geometry"][value="manual"]');
 const pairNext = byId("pair-next");
 const geometryNext = byId("geometry-next");
+const relativeStatus = byId("relative-status");
+const cancelRelative = byId("cancel-relative");
+let relativeJob;
+let relativeResult = false;
+
+function oneCameraPair() {
+  return cameraCalibrationContext()?.devices?.length === 1;
+}
+
+function stopRelative() {
+  if (!relativeJob) return;
+  relativeJob.controller.abort();
+  relativeJob = undefined;
+  relativeStatus.textContent = "";
+  sync();
+}
+
+async function buildRelative(pair) {
+  const device = cameraCalibrationContext().devices[0];
+  const [left, right] = pair;
+  const lens = savedPhoneLens(device, left.width, left.height);
+  const controller = new AbortController();
+  const job = { controller, pair };
+  relativeJob = job;
+  relativeStatus.dataset.error = "false";
+  relativeStatus.textContent = "Matching the two photos and building your 3D shape…";
+  sync();
+  try {
+    const result = await runStereo({ operation: "relative", left: left.blob, right: right.blob, lens }, controller.signal);
+    if (relativeJob !== job) return;
+    showReconstruction(result.points, "Phone reconstruction");
+    relativeStatus.textContent = "";
+    relativeResult = true;
+    byId("coverage-warning").hidden = true;
+    byId("coverage").textContent = lens
+      ? "Relative scale · Real-world dimensions are unavailable."
+      : "Relative scale · Shape is approximate with estimated lens values.";
+    showStep(3);
+  } catch (error) {
+    if (relativeJob !== job) return;
+    relativeStatus.dataset.error = "true";
+    relativeStatus.textContent = error.message;
+  } finally {
+    if (relativeJob === job) {
+      relativeJob = undefined;
+      sync();
+    }
+  }
+}
+
+cancelRelative.addEventListener("click", stopRelative);
 let step = 0;
 let sample;
 let sampleRequest;
@@ -90,7 +143,10 @@ sampleButton.addEventListener("click", async () => {
 function sync() {
   const pair = currentStereoPair();
   const pairIssue = stereoPairIssue(pair);
-  pairNext.disabled = Boolean(pairIssue);
+  const phonePair = !pairIssue && oneCameraPair();
+  pairNext.disabled = Boolean(pairIssue || relativeJob);
+  pairNext.textContent = phonePair ? "Build 3D shape" : "Next · Calibration →";
+  cancelRelative.hidden = !relativeJob;
   byId("pair-summary").textContent = pairIssue || `Both images are ${pair[0].width} × ${pair[0].height} px.`;
   const issue = pairIssue || (manual.checked ? manualCameraIssue(pair) : calibrationIssueForPair(pair));
   geometryNext.disabled = Boolean(issue);
@@ -112,9 +168,9 @@ function showStep(index, standalone = false) {
     else item.removeAttribute("aria-current");
     item.classList.toggle("complete", i < index);
   });
-  document.querySelector(".steps").hidden = standalone;
+  document.querySelector(".steps").hidden = standalone || (index === 3 && relativeResult);
   byId("open-viewer").hidden = index !== 0;
-  byId("viewer-back").hidden = standalone;
+  byId("viewer-back").hidden = standalone || relativeResult;
   byId("cloud-example").hidden = !standalone;
   byId("cloud-file").closest("label").hidden = !standalone;
   byId("new-pair").textContent = standalone ? "← Back to images" : "Choose another pair";
@@ -127,7 +183,12 @@ function showStep(index, standalone = false) {
   window.scrollTo(0, 0);
 }
 
-document.addEventListener("stereo-pair-change", sync);
+document.addEventListener("stereo-pair-change", () => {
+  const pair = currentStereoPair();
+  if (relativeJob && pair.some((image, index) => image !== relativeJob.pair[index])) stopRelative();
+  if (stereoPairIssue(pair) || !oneCameraPair()) relativeStatus.textContent = "";
+  sync();
+});
 document.addEventListener("calibration-change", sync);
 byId("manual-form").addEventListener("input", sync);
 for (const option of document.querySelectorAll('[name="geometry"]')) {
@@ -138,7 +199,12 @@ for (const option of document.querySelectorAll('[name="geometry"]')) {
     sync();
   });
 }
-pairNext.addEventListener("click", () => showStep(1));
+pairNext.addEventListener("click", () => {
+  const pair = currentStereoPair();
+  if (relativeJob || stereoPairIssue(pair)) return;
+  if (oneCameraPair()) buildRelative(pair);
+  else showStep(1);
+});
 geometryNext.addEventListener("click", () => showStep(2));
 for (const back of document.querySelectorAll("[data-back]")) {
   back.addEventListener("click", () => {
@@ -159,15 +225,21 @@ depth.addEventListener("input", () => {
     ? `Keep points from ${near / 10} to ${far / 10} cm in front of the cameras.` : "";
 });
 document.addEventListener("reconstructed", event => {
+  relativeResult = false;
   byId("coverage-warning").hidden = event.detail >= 0.2;
   byId("coverage").textContent = `${depth.elements.near.value}–${depth.elements.far.value} mm · ${(100 * event.detail).toFixed(1)}% valid depth coverage`;
   showStep(3);
 });
 byId("open-viewer").addEventListener("click", () => {
   if (sampleRequest) leaveSample();
+  stopRelative();
+  relativeResult = false;
   byId("coverage").textContent = "";
   showStep(3, true);
 });
 byId("viewer-back").addEventListener("click", () => showStep(2));
-byId("new-pair").addEventListener("click", () => showStep(0));
+byId("new-pair").addEventListener("click", () => {
+  relativeResult = false;
+  showStep(0);
+});
 sync();
