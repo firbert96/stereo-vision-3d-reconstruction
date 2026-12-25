@@ -17,7 +17,7 @@ When a live capture matches a loaded or remembered stereo calibration, **Manual 
 
 On touch devices, **Auto camera** tries two rear streams and falls back to one camera when they cannot run together. You can still select **One camera**, **Dual rear cameras**, or use **Find cameras** for manual selection.
 
-With **Live cameras → One camera**, capture the left view, move the phone sideways without turning or zooming, then capture the right view and choose **Build 3D shape**. The app matches details across both photos and triangulates a sparse point cloud. The view uses relative scale and skips the metric depth settings. The app reuses compatible lens values when available and otherwise estimates them. Use a stationary, textured scene and keep the same subject in both views.
+With **Live cameras → One camera**, capture the left view, move the phone sideways without turning or zooming, then capture the right view and choose **Build 3D shape**. The app matches details to estimate how the camera moved, rectifies the photos, and uses dense stereo matching to build the point cloud. If too little of the scene can be reconstructed, it asks for a retake. The view uses relative scale and skips the metric depth settings. The app reuses compatible lens values when available and otherwise estimates them. Use a stationary, textured scene and keep the same subject in both views.
 
 Run the compiled-engine coverage for this workflow with `STEREO_REAL_WASM=1 node --test --test-name-pattern="Camera preview and capture: (relative|still|photos|dual)" v2/camera.test.cjs`.
 

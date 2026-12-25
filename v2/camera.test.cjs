@@ -24,7 +24,7 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel", ...relativeCases])
   test("Camera preview and capture: " + mode, async t => {
     const page = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true });
     t.after(() => page.close());
-    page.setDefaultTimeout(7000);
+    page.setDefaultTimeout(relativeCases.includes(mode) ? 25000 : 7000);
     await page.addInitScript(mode => {
       const media = navigator.mediaDevices;
       const open = media.getUserMedia.bind(media);
@@ -135,6 +135,10 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel", ...relativeCases])
       if (mode !== "still") {
         await page.waitForSelector("#cloud-canvas:visible");
         assert.match(await page.innerText("#coverage"), /Relative scale/);
+        const summary = await page.getByText(/Phone reconstruction · .* points/).innerText();
+        const pointCount = Number(summary.match(/([0-9,]+) points/)[1].replaceAll(",", ""));
+        assert.ok(pointCount >= 1000, summary);
+        t.diagnostic(summary);
         assert.ok(await page.isHidden("#geometry-heading"));
         assert.ok(await page.isHidden("#depth-heading"));
       } else {

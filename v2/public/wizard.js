@@ -36,7 +36,7 @@ async function buildRelative(pair) {
   const job = { controller, pair };
   relativeJob = job;
   relativeStatus.dataset.error = "false";
-  relativeStatus.textContent = "Matching the two photos and building your 3D shape…";
+  relativeStatus.textContent = "Matching details and estimating depth across the two photos…";
   sync();
   try {
     const result = await runStereo({ operation: "relative", left: left.blob, right: right.blob, lens }, controller.signal);
