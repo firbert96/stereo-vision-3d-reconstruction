@@ -5,6 +5,7 @@ node_modules/
 __pycache__/
 
 /.wasm-build/
+/public/sample/
 /public/wasm/stereo.js
 /public/wasm/stereo.wasm
 /dist/
