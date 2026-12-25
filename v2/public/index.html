@@ -11,7 +11,12 @@
 <body>
   <main>
     <header>
-      <h1>Stereo Reconstruction</h1>
+      <div>
+        <h1>Stereo Reconstruction</h1>
+        <p>For more sample images and calibration files, browse the repository’s
+          <a href="https://github.com/firbert96/stereo-vision-3d-reconstruction/tree/codex/stereo-reconstruction-v2.1.0/datasets/v2">datasets/v2 folder</a>.
+        </p>
+      </div>
       <button id="open-viewer">Open 3D viewer</button>
     </header>
     <ol class="steps" aria-label="Reconstruction progress">
@@ -22,7 +27,24 @@
     </ol>
     <section aria-labelledby="source-heading">
       <h2 id="source-heading">Choose your stereo images</h2>
-      <p>Keep the scene still and include the same subject in both views.</p>
+      <div class="capture-guide">
+        <div>
+          <h3>Good capture</h3>
+          <ul>
+            <li><strong>One camera:</strong> Take the left photo, slide the phone to the right at the same height and angle, then take the right photo.</li>
+            <li><strong>Two fixed cameras:</strong> Keep the rig still and use <strong>Capture pair</strong>. Make sure both lenses see the same subject.</li>
+            <li>Keep the scene still and well lit. Include the whole subject and some textured background in both views.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Retake the photos if</h3>
+          <ul>
+            <li>You turned, tilted, or zoomed the phone between shots, or took both photos from the same spot.</li>
+            <li>The subject moved, is cut off in either view, or looks blurred.</li>
+            <li>The two images show different parts of the scene with little overlap.</li>
+          </ul>
+        </div>
+      </div>
       <button id="try-sample" type="button" aria-describedby="sample-status">Try a sample</button>
       <p id="sample-status" class="status" role="status"></p>
       <fieldset class="choices">
