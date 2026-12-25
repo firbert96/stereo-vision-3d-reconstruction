@@ -1,5 +1,5 @@
-import { currentStereoPair, stereoPairIssue } from "./app.js";
-import { calibrationIssueForPair, cancelEstimate, prepareRange } from "./calibrated.js";
+import { currentStereoPair, stereoPairIssue, setSamplePair } from "./app.js";
+import { calibrationIssueForPair, cancelEstimate, prepareRange, useCalibration, clearSampleCalibration } from "./calibrated.js";
 import { manualCameraIssue } from "./reconstruction.js";
 
 const byId = id => document.getElementById(id);
@@ -10,6 +10,82 @@ const manual = document.querySelector('[name="geometry"][value="manual"]');
 const pairNext = byId("pair-next");
 const geometryNext = byId("geometry-next");
 let step = 0;
+let sample;
+let sampleRequest;
+const sampleButton = byId("try-sample");
+const sampleStatus = byId("sample-status");
+
+function leaveSample() {
+  sampleRequest?.abort();
+  sampleRequest = undefined;
+  sampleButton.disabled = false;
+  sampleStatus.textContent = "";
+  if (!sample) return;
+  clearSampleCalibration(sample.calibration);
+  sample = undefined;
+  setSamplePair(undefined);
+}
+
+for (const field of document.querySelectorAll('[name="source"], #left-file, #right-file')) {
+  field.addEventListener("change", leaveSample, { capture: true });
+}
+
+for (const source of document.querySelectorAll('[name="source"]')) {
+  source.addEventListener("change", () => {
+    const mode = source.value === "cameras" ? "manual" : "calibrated";
+    const geometry = document.querySelector(`[name="geometry"][value="${mode}"]`);
+    geometry.checked = true;
+    geometry.dispatchEvent(new Event("change"));
+  });
+}
+
+byId("try-calibration-sample").addEventListener("click", () => {
+  showStep(0);
+  sampleButton.click();
+});
+
+sampleButton.addEventListener("click", async () => {
+  leaveSample();
+  const request = new AbortController();
+  sampleRequest = request;
+  sampleButton.disabled = true;
+  sampleStatus.textContent = "Loading the stereo sample…";
+  const fetchAsset = async (name) => {
+    const response = await fetch("./sample/" + name, { signal: request.signal });
+    if (!response.ok) throw new Error("Sample request failed");
+    return response;
+  };
+  try {
+    const [left, right, calibration] = await Promise.all([
+      fetchAsset("left.png").then(r => r.blob()),
+      fetchAsset("right.png").then(r => r.blob()),
+      fetchAsset("calibration.json").then(r => r.json()),
+    ]);
+    if (request.signal.aborted) return;
+    const images = await Promise.all([left, right].map(async blob => {
+      const bitmap = await createImageBitmap(blob);
+      try { return { blob, width: bitmap.width, height: bitmap.height }; }
+      finally { bitmap.close(); }
+    }));
+    if (request.signal.aborted) return;
+    const source = document.querySelector('[name="source"][value="files"]');
+    source.checked = true;
+    source.dispatchEvent(new Event("change"));
+    byId("calibration-file").value = "";
+    useCalibration(calibration, "Built-in sample");
+    sample = { calibration, range: [500, 1000] };
+    setSamplePair(images.map(image => ({ ...image, url: URL.createObjectURL(image.blob) })));
+    byId("pair-status").textContent = "Built-in sample · 640 × 360 px";
+    sampleStatus.textContent = "Sample ready. Continue to review its calibration and 500–1000 mm depth range.";
+    showStep(0);
+  } catch (error) {
+    if (!request.signal.aborted) sampleStatus.textContent = "Could not load the sample. Tap Try a sample to retry.";
+  } finally {
+    if (sampleRequest === request) sampleRequest = undefined;
+    sampleButton.disabled = Boolean(sampleRequest);
+  }
+});
+
 
 function sync() {
   const pair = currentStereoPair();
@@ -27,7 +103,7 @@ function sync() {
 
 function showStep(index, standalone = false) {
   step = index;
-  if (index === 2) prepareRange(manual.checked);
+  if (index === 2) prepareRange(manual.checked, sample);
   else cancelEstimate();
   if (standalone) byId("coverage-warning").hidden = true;
   panels.forEach((panel, i) => { panel.hidden = i !== index; });
@@ -88,6 +164,7 @@ document.addEventListener("reconstructed", event => {
   showStep(3);
 });
 byId("open-viewer").addEventListener("click", () => {
+  if (sampleRequest) leaveSample();
   byId("coverage").textContent = "";
   showStep(3, true);
 });

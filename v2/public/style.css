@@ -85,3 +85,12 @@ input[type=file] { min-width: 0; width: 100%; }
   .steps { gap: .25rem; }
   footer button { padding: .65rem .75rem; }
 }
+
+#dual-rear:enabled { background: #0c655d; color: white; }
+#camera-controls .actions { scroll-margin-top: 1rem; }
+.views.dual-live { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.dual-live select { width: 100%; min-width: 0; }
+@media (max-width: 600px) {
+  .dual-live .frame { aspect-ratio: 3 / 4; }
+  .dual-live .device-control { grid-template-columns: minmax(0, 1fr); }
+}

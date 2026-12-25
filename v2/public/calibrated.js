@@ -1,11 +1,14 @@
-import { stereoApiOrigin } from "./api-config.js";
-import { currentStereoPair } from "./app.js";
+import { runStereo, StereoStartupError } from "./wasm-client.js";
+import { currentStereoPair, cameraCalibrationContext } from "./app.js";
 import { showReconstruction } from "./viewer.js";
 
 const loadFile = document.getElementById("calibration-file");
 const calibrationForm = document.getElementById("calibration-form");
 const calibrationStatus = document.getElementById("calibration-status");
 const download = document.getElementById("download-calibration");
+const remember = document.getElementById("remember-calibration");
+const cameraInfo = document.getElementById("calibration-camera");
+const values = document.getElementById("calibration-values");
 const pairs = document.getElementById("calibration-pairs");
 const calibrate = calibrationForm.querySelector("button[type=submit]");
 const calibrationReadiness = document.getElementById("calibration-readiness");
@@ -15,6 +18,9 @@ const cancel = document.getElementById("cancel-calibrated");
 const status = document.getElementById("sgbm-status");
 const readiness = document.getElementById("sgbm-readiness");
 let calibration;
+let rememberedCalibration;
+let contextKey = "files";
+let fileCalibration;
 let active;
 let calibrating = false;
 
@@ -23,22 +29,7 @@ function report(element, message, error = false) {
   element.dataset.error = String(error);
 }
 
-async function send(path, data, signal) {
-  let response;
-  try {
-    response = await fetch(stereoApiOrigin.replace(/\/$/, "") + "/api/" + path, { method: "POST", body: data, signal });
-  } catch (error) {
-    if (error.name === "AbortError") throw error;
-    throw new Error("Could not reach the OpenCV service. Check that it is running and allows this frontend origin.");
-  }
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    throw new Error(result?.error || "The OpenCV service did not accept the request. Check the API configuration.");
-  }
-  return response;
-}
-
-function useCalibration(value, filename) {
+export function useCalibration(value, filename) {
   if (value?.version !== 1 || value.units !== "mm" || !Array.isArray(value.image_size)
       || value.image_size.length !== 2 || !value.image_size.every((size) => Number.isInteger(size) && size > 0)) {
     throw new Error("Choose a version 1 stereo calibration JSON in millimeters.");
@@ -58,7 +49,8 @@ function useCalibration(value, filename) {
     }
   }
   calibration = value;
-  download.hidden = false;
+  if (contextKey === "files") fileCalibration = value;
+  renderCalibration();
   let message = (filename ? "Loaded " + filename : "Calibration created")
     + " · " + value.image_size.join(" × ") + " px.";
   if (Number.isFinite(value.rms_px?.stereo)) {
@@ -68,17 +60,86 @@ function useCalibration(value, filename) {
   report(calibrationStatus, message);
 }
 
+function renderCalibration() {
+  download.hidden = !calibration;
+  values.hidden = !calibration;
+  if (!calibration) return;
+  const format = number => number.toFixed(2);
+  const intrinsics = ([[fx, , cx], [, fy, cy]]) =>
+    `fx ${format(fx)}, fy ${format(fy)}, cx ${format(cx)}, cy ${format(cy)}`;
+  values.textContent = `Camera separation ${format(Math.hypot(...calibration.translation))} mm. `
+    + `Left lens (px) ${intrinsics(calibration.left_matrix)}. Right lens (px) ${intrinsics(calibration.right_matrix)}.`;
+}
+
+function syncCameraCalibration() {
+  const context = cameraCalibrationContext();
+  if (context?.key !== contextKey) {
+    if (contextKey === "files") fileCalibration = calibration;
+    contextKey = context?.key;
+    calibration = undefined;
+    rememberedCalibration = undefined;
+    loadFile.value = "";
+    report(calibrationStatus, "");
+    if (contextKey === "files" && fileCalibration) {
+      useCalibration(fileCalibration, "image-file calibration");
+    } else if (context?.devices?.length === 2 && typeof contextKey === "string") {
+      try {
+        const saved = localStorage.getItem(contextKey);
+        if (saved) {
+          useCalibration(JSON.parse(saved), "saved camera calibration");
+          rememberedCalibration = calibration;
+        }
+      } catch {
+        report(calibrationStatus, "Could not load the saved calibration. Load a matching calibration JSON.", true);
+      }
+    }
+    renderCalibration();
+  }
+  cameraInfo.hidden = !context?.devices;
+  if (context?.devices?.length === 1) {
+    cameraInfo.textContent = `${context.devices[0].label} took both photos. Moving the camera changes the stereo geometry. Use a calibration for these exact positions, or enter measured values for a rectified pair.`;
+  } else if (context?.devices?.length === 2) {
+    const [left, right] = context.devices;
+    cameraInfo.textContent = `Left: ${left.label}. Right: ${right.label}. Load or create a calibration for this setup to remember it in this browser. Recalibrate if the mounting or lens settings change.`;
+  }
+  remember.hidden = !context?.devices || typeof contextKey !== "string" || Boolean(calibrationIssueForPair(currentStereoPair()));
+}
+
+remember.addEventListener("click", () => {
+  if (remember.hidden || calibrationIssueForPair(currentStereoPair())) return;
+  try {
+    localStorage.setItem(contextKey, JSON.stringify(calibration));
+    rememberedCalibration = calibration;
+    report(calibrationStatus, "Calibration saved for these cameras and resolution in this browser.");
+    document.dispatchEvent(new Event("calibration-change"));
+  } catch {
+    report(calibrationStatus, "Could not save in this browser. Download the calibration JSON to reuse it.", true);
+  }
+});
+
+export function clearSampleCalibration(value) {
+  if (calibration !== value) return;
+  calibration = undefined;
+  if (fileCalibration === value) fileCalibration = undefined;
+  renderCalibration();
+  report(calibrationStatus, "");
+  document.dispatchEvent(new Event("calibration-change"));
+  syncReadiness();
+}
+
 loadFile.addEventListener("change", async () => {
   const file = loadFile.files[0];
   if (!file) return;
+  const scope = contextKey;
   loadFile.disabled = true;
   syncReadiness();
   try {
     if (file.size > 128 * 1024) throw new Error("Calibration JSON must be smaller than 128 KiB.");
-    useCalibration(JSON.parse(await file.text()), file.name);
+    const value = JSON.parse(await file.text());
+    if (scope === contextKey) useCalibration(value, file.name);
   } catch (error) {
     loadFile.value = "";
-    report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
+    if (scope === contextKey) report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
     loadFile.disabled = false;
     syncReadiness();
@@ -122,6 +183,10 @@ export function calibrationIssueForPair(pair) {
   return "";
 }
 
+export function savedCalibrationForPair(pair) {
+  if (rememberedCalibration === calibration && !calibrationIssueForPair(pair)) return calibration;
+}
+
 function calibratedIssue(pair) {
   const issue = calibrationIssueForPair(pair);
   if (issue) return issue;
@@ -134,6 +199,7 @@ function calibratedIssue(pair) {
 }
 
 function syncReadiness() {
+  syncCameraCalibration();
   document.dispatchEvent(new Event("calibration-change"));
   const calibrationBlocker = calibrationIssue();
   calibrate.disabled = Boolean(calibrating || loadFile.disabled || calibrationBlocker);
@@ -168,20 +234,26 @@ calibrationForm.addEventListener("submit", async (event) => {
   }
   const left = orderedFiles("left");
   const right = orderedFiles("right");
-  const data = new FormData(calibrationForm);
-  data.delete("left");
-  data.delete("right");
-  for (const file of left) data.append("left", file);
-  for (const file of right) data.append("right", file);
+  const fields = calibrationForm.elements;
+  const data = {
+    operation: "calibrate", left, right,
+    columns: fields.columns.valueAsNumber,
+    rows: fields.rows.valueAsNumber,
+    square_mm: fields.square_mm.valueAsNumber,
+  };
+  const scope = contextKey;
   calibrating = true;
   loadFile.disabled = true;
   syncReadiness();
   report(calibrationStatus, "Detecting checkerboards and calibrating the rig…");
   try {
-    useCalibration(await (await send("calibrate", data)).json());
-    loadFile.value = "";
+    const value = await runStereo(data);
+    if (scope === contextKey) {
+      useCalibration(value);
+      loadFile.value = "";
+    }
   } catch (error) {
-    report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
+    if (scope === contextKey) report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
     calibrating = false;
     loadFile.disabled = false;
@@ -189,11 +261,8 @@ calibrationForm.addEventListener("submit", async (event) => {
   }
 });
 
-function stereoData([left, right], data = new FormData()) {
-  data.append("calibration", JSON.stringify(calibration));
-  data.append("left", left.blob, "left");
-  data.append("right", right.blob, "right");
-  return data;
+function stereoData([left, right], operation) {
+  return { operation, calibration, left: left.blob, right: right.blob };
 }
 
 const distribution = document.getElementById("distribution");
@@ -236,24 +305,33 @@ export function cancelEstimate() {
   preview = null;
 }
 
-export async function prepareRange(manual) {
+const retryEstimate = document.getElementById("retry-estimate");
+retryEstimate.addEventListener("click", () => prepareRange(false));
+
+export async function prepareRange(manual, preset) {
   const pair = currentStereoPair();
   const inputs = [...pair, manual ? null : calibration];
+  preset = !manual && preset?.calibration === calibration ? preset.range : null;
   document.getElementById("estimate").hidden = manual;
   if (inputs.some((value, index) => value !== rangeInputs?.[index])) {
     rangeInputs = inputs;
     estimate = null;
     edited = false;
     distribution.hidden = true;
-    applyRange("", "");
+    applyRange(preset ? preset[0] : "", preset ? preset[1] : "");
+  }
+  if (preset) {
+    retryEstimate.hidden = true;
+    report(estimateStatus, "Sample preset: 500–1000 mm. Adjust either limit below.");
+    return;
   }
   if (manual || estimate || preview) return;
   const controller = new AbortController();
   preview = controller;
+  retryEstimate.hidden = true;
   report(estimateStatus, "Estimating depth from your images… You can also enter distances now.");
   try {
-    const response = await send("estimate-depth", stereoData(pair), controller.signal);
-    const result = await response.json();
+    const result = await runStereo(stereoData(pair, "estimate-depth"), controller.signal);
     if (preview !== controller) return;
     const { near, far, counts } = result;
     if (!(near > 0 && far > near) || !Array.isArray(counts) || !counts.length) {
@@ -277,7 +355,10 @@ export async function prepareRange(manual) {
     if (!edited) applyRange(near, far);
     else updateHistogram();
   } catch (error) {
-    if (preview === controller) report(estimateStatus, error.message + " Enter both limits manually.", true);
+    if (preview !== controller) return;
+    const startupFailed = error instanceof StereoStartupError;
+    retryEstimate.hidden = !startupFailed;
+    report(estimateStatus, startupFailed ? error.message : error.message + " Enter both limits manually.", true);
   } finally {
     if (preview === controller) preview = null;
   }
@@ -299,21 +380,21 @@ form.addEventListener("submit", async (event) => {
     report(status, issue, true);
     return;
   }
-  const data = stereoData(pair, new FormData(form));
+  cancelEstimate();
+  retryEstimate.hidden = true;
+  if (!estimate) report(estimateStatus, "");
+  const data = stereoData(pair, "reconstruct");
+  data.near = form.elements.near.valueAsNumber;
+  data.far = form.elements.far.valueAsNumber;
   const controller = new AbortController();
   active = { controller, pair };
   run.disabled = true;
   cancel.hidden = false;
   report(status, "Rectifying images and matching with StereoSGBM…");
   try {
-    const response = await send("reconstruct", data, controller.signal);
-    const coverage = Number.parseFloat(response.headers.get("X-Valid-Depth-Coverage"));
-    const buffer = await response.arrayBuffer();
+    const { coverage, points } = await runStereo(data, controller.signal);
     if (active?.controller !== controller) return;
-    if (!buffer.byteLength || buffer.byteLength % 24 || !Number.isFinite(coverage) || coverage <= 0 || coverage > 1) {
-      throw new Error("The OpenCV service returned an invalid point cloud.");
-    }
-    showReconstruction(new Float32Array(buffer), "OpenCV StereoSGBM reconstruction");
+    showReconstruction(points, "OpenCV StereoSGBM reconstruction");
     report(status, "");
     document.dispatchEvent(new CustomEvent("reconstructed", { detail: coverage }));
   } catch (error) {

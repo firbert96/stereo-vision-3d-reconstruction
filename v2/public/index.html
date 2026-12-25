@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stereo Reconstruction v2.0</title>
+  <title>Stereo Reconstruction v2.1</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./wizard.js"></script>
@@ -23,6 +23,8 @@
     <section aria-labelledby="source-heading">
       <h2 id="source-heading">Choose your stereo images</h2>
       <p>Use two views of the same scene, taken with the cameras in their calibrated positions.</p>
+      <button id="try-sample" type="button" aria-describedby="sample-status">Try a sample</button>
+      <p id="sample-status" class="status" role="status"></p>
       <fieldset class="choices">
         <legend>Image source</legend>
         <label><input type="radio" name="source" value="files" checked> Image files</label>
@@ -30,8 +32,9 @@
       </fieldset>
       <p id="file-help">Select the original photo from each camera. Both images must have the same dimensions.</p>
       <div id="camera-controls" hidden>
-        <p>Use two cameras on a fixed mount and capture a stationary scene. Camera access requires HTTPS or localhost.</p>
+        <p>On a phone, try Dual rear cameras. For a stereo rig, select Find cameras and choose the left and right devices.</p>
         <div class="actions">
+          <button type="button" id="dual-rear" aria-describedby="pair-status">Dual rear cameras</button>
           <button id="find-cameras">Find cameras</button>
           <button id="start-preview" aria-describedby="pair-status" disabled>Start preview</button>
           <button id="capture" aria-describedby="pair-status" disabled>Capture pair</button>
@@ -45,7 +48,7 @@
           <label class="device-control" hidden>Left camera <select id="left-camera" disabled></select></label>
           <div class="frame">
             <img id="left-image" alt="Left stereo image" hidden>
-            <video id="left-video" aria-label="Left camera preview" muted playsinline hidden></video>
+            <video id="left-video" aria-label="Left camera preview" autoplay muted playsinline hidden></video>
             <span id="left-placeholder">No left image</span>
           </div>
           <a id="left-download" download="left.png" hidden>Download left capture</a>
@@ -56,7 +59,7 @@
           <label class="device-control" hidden>Right camera <select id="right-camera" disabled></select></label>
           <div class="frame">
             <img id="right-image" alt="Right stereo image" hidden>
-            <video id="right-video" aria-label="Right camera preview" muted playsinline hidden></video>
+            <video id="right-video" aria-label="Right camera preview" autoplay muted playsinline hidden></video>
             <span id="right-placeholder">No right image</span>
           </div>
           <a id="right-download" download="right.png" hidden>Download right capture</a>
@@ -74,10 +77,16 @@
         <label><input type="radio" name="geometry" value="manual"> Manual values (advanced)</label>
       </fieldset>
       <div id="calibration-help">
+        <button id="try-calibration-sample" type="button">Try a sample</button>
+        <p id="calibration-camera" hidden></p>
         <p id="calibration-file-hint">Choose the saved JSON for this camera pair, mounting position, resolution and camera settings.</p>
         <label class="file-control">Load calibration JSON <input type="file" id="calibration-file" accept=".json,application/json" aria-describedby="calibration-file-hint"></label>
         <p class="status" id="calibration-status" role="status"></p>
-        <div class="actions"><button type="button" id="download-calibration" hidden>Download calibration JSON</button></div>
+        <p id="calibration-values" hidden></p>
+        <div class="actions">
+          <button type="button" id="download-calibration" hidden>Download calibration JSON</button>
+          <button type="button" id="remember-calibration" hidden>Remember for these cameras</button>
+        </div>
         <details>
           <summary>No saved file? Create calibration from checkerboard pairs</summary>
           <p>Use 10 to 30 left/right checkerboard pairs. Seeing the board at different positions and angles helps the app estimate lens distortion and how the two cameras are positioned relative to each other.</p>
@@ -96,9 +105,10 @@
             <button type="submit" aria-describedby="calibration-readiness" disabled>Calibrate rig</button>
           </form>
         </details>
-        <p>Calibration photos and images for reconstruction go to the OpenCV service.</p>
+        <p>OpenCV runs in your browser using WebAssembly. Your images stay on this device.</p>
       </div>
       <div id="manual-help" hidden>
+        <p id="manual-rectification-status" class="status" role="status" hidden></p>
         <p>Use this approximate method with an already rectified pair. The same scene point should appear on the same horizontal row in both images.</p>
         <dl>
           <dt>Camera separation (mm)</dt>
@@ -117,7 +127,7 @@
             <label>Principal point cx (px) <input type="number" name="cx" step="any" min="0" required></label>
             <label>Principal point cy (px) <input type="number" name="cy" step="any" min="0" required></label>
           </div>
-          <p><label><input type="checkbox" required> My stereo pair is horizontally rectified and shares the principal point above.</label></p>
+          <p><label><input type="checkbox" id="manual-alignment" required> My stereo pair is horizontally rectified and shares the principal point above.</label></p>
         </form>
       </div>
       <p id="geometry-issue" role="status"></p>
@@ -131,6 +141,7 @@
       <p>Measure forward from the cameras to the front and back of your subject. Allow a little extra space on each side.</p>
       <div id="estimate" class="example" hidden>
         <p id="estimate-status" role="status"></p>
+        <button type="button" id="retry-estimate" hidden>Retry estimate</button>
         <div id="distribution" hidden>
           <div id="histogram" role="img"></div>
           <div class="axis"><span id="near-label"></span><span id="far-label"></span></div>
