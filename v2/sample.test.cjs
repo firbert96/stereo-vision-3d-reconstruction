@@ -20,6 +20,29 @@ before(async () => {
 after(async () => { server?.kill(); await browser?.close(); });
 
 
+test("Try a sample from Stereo calibration returns to Images and loads the example", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const fixture = path.join(__dirname, "../datasets/v2/synthetic-close");
+  for (const file of ["left.png", "right.png", "calibration.json"]) {
+    await page.route("**/sample/" + file, route => route.fulfill({path: path.join(fixture, file)}));
+  }
+  await page.goto(origin);
+  await page.check('[name=source][value=cameras]');
+  assert.ok(await page.isChecked('[name=geometry][value=manual]'));
+  await page.check('[name=source][value=files]');
+  assert.ok(await page.isChecked('[name=geometry][value=calibrated]'));
+  await page.setInputFiles("#left-file", path.join(fixture, "left.png"));
+  await page.setInputFiles("#right-file", path.join(fixture, "right.png"));
+  await page.click("#pair-next");
+  await page.click("#try-calibration-sample");
+  await page.getByText("Sample ready.", {exact:false}).waitFor();
+  assert.equal(await page.locator(".steps [aria-current=step]").innerText(), "Images");
+  await page.click("#pair-next");
+  assert.match(await page.innerText("#calibration-status"), /Built-in sample/);
+  assert.ok(await page.isEnabled("#geometry-next"));
+});
+
 test("Mobile sample loads presets, reconstructs and clears on personal input", async t => {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   t.after(() => page.close());

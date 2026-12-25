@@ -49,11 +49,17 @@ self.onmessage = async ({ data }) => {
     } else {
       const left = await decode(module, data.left);
       const right = await decode(module, data.right);
-      result = checked(module.process(left, right, data.calibration,
-        data.operation === "estimate-depth", data.near || 0, data.far || 0));
+      if (data.operation === "rectify" && typeof module.rectifyPair !== "function") {
+        throw new Error("Update the OpenCV engine to enable automatic rectification.");
+      }
+      result = data.operation === "rectify"
+        ? checked(module.rectifyPair(left, right, data.calibration))
+        : checked(module.process(left, right, data.calibration,
+          data.operation === "estimate-depth", data.near || 0, data.far || 0));
     }
     self.postMessage({ result, heapBytes: module.HEAPU8.byteLength },
-      result.points ? [result.points.buffer] : []);
+      data.operation === "rectify" ? [result.left.buffer, result.right.buffer]
+        : result.points ? [result.points.buffer] : []);
   } catch (error) {
     self.postMessage({ error: error.message || "OpenCV could not process these images." });
   }

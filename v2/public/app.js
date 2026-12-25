@@ -44,7 +44,7 @@ function previewStatus() {
   if (!previewing || cameraTask) return;
   if (single()) {
     report(frameIssue() || (firstFrame
-      ? "Move the phone to the right without turning it, then capture the right view. Keep the scene still."
+      ? "Move the camera to the right without turning it, then capture the right view. Keep the scene still."
       : fallback || "One camera active. Capture the left view first. Keep the scene still."));
   } else {
     const video = views[0].video;
@@ -57,6 +57,12 @@ function previewStatus() {
 export function currentStereoPair() {
   if (samplePair) return samplePair;
   return views.map((view) => live ? (previewing || cameraTask ? null : view.captured) : view.selected);
+}
+
+export function cameraCalibrationContext() {
+  if (!live) return { key: "files" };
+  // Use the cameras that took the photos, even if the device selectors have changed.
+  return views[0].captured?.cameraContext;
 }
 
 export function stereoPairIssue([left, right]) {
@@ -460,9 +466,18 @@ capture.addEventListener("click", () => runCameraTask(async (current) => {
   const frames = single() ? [firstFrame, await snapshot(views[0].video)]
     : await Promise.all(views.map((view) => snapshot(view.video)));
   if (!current()) return;
+  const devices = (single() ? views.slice(0, 1) : views).map(view => ({
+    id: view.device.value,
+    label: view.device.selectedOptions[0].textContent,
+  }));
+  const [left, right] = frames;
+  const key = devices.length === 2 && left.width === right.width && left.height === right.height
+    ? "stereo-calibration:" + JSON.stringify([devices[0].id, devices[1].id, left.width, left.height])
+    : Symbol();
+  const cameraContext = { key, devices };
   for (const [index, view] of views.entries()) {
     const { blob, width, height } = frames[index];
-    replaceStill(view, "captured", { url: URL.createObjectURL(blob), blob, width, height });
+    replaceStill(view, "captured", { url: URL.createObjectURL(blob), blob, width, height, cameraContext });
   }
   closePreview();
   reportPair();

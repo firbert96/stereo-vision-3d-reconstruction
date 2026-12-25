@@ -129,6 +129,34 @@ static Mat supportedMatches(Mat strict, Mat candidates) {
     return countNonZero(candidates) > initial ? candidates : strict;
 }
 
+static val rectifyPair(val left, val right, val config) {
+    try {
+        Mat images[] = {rgba(left), rgba(right)};
+        Size size = images[0].size();
+        require(size == images[1].size() && size.width == config["image_size"][0].as<int>() &&
+                size.height == config["image_size"][1].as<int>(), "Image and calibration sizes differ.");
+        Rig rig(config, size);
+        const Mat& projection = rig.projection[0];
+        const double fx = projection.at<double>(0, 0);
+        val geometry = val::object();
+        geometry.set("baseline", rig.scale() / fx);
+        geometry.set("fx", fx);
+        geometry.set("fy", projection.at<double>(1, 1));
+        geometry.set("cx", projection.at<double>(0, 2));
+        geometry.set("cy", projection.at<double>(1, 2));
+        val result = val::object();
+        result.set("geometry", geometry);
+        for (int i = 0; i < 2; ++i) {
+            Mat pixels = rig.rectify(images[i], i);
+            result.set(i == 0 ? "left" : "right",
+                val(emscripten::typed_memory_view(pixels.total() * pixels.elemSize(), pixels.data)).call<val>("slice"));
+        }
+        return result;
+    } catch (const std::exception& e) {
+        return val(std::string(e.what()));
+    }
+}
+
 static val process(val left, val right, val config, bool preview, double near, double far) {
     try {
         Mat images[] = {rgba(left), rgba(right)};
@@ -323,6 +351,7 @@ public:
 
 EMSCRIPTEN_BINDINGS(stereo) {
     emscripten::function("process", &process);
+    emscripten::function("rectifyPair", &rectifyPair);
     emscripten::class_<Checkerboards>("Checkerboards")
         .constructor<>()
         .function("add", &Checkerboards::add)

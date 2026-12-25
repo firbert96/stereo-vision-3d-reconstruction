@@ -9,7 +9,11 @@ OPENCV_SRC=/absolute/path/to/opencv-4.14.0 bash v2/engine/build.sh
 python -m http.server 8000 --bind 127.0.0.1 --directory v2/public
 ```
 
+With Emscripten 7.0.5, OpenCV 4.14.0 may fail to compile because `std::back_inserter` is undeclared. Add `#include <iterator>` to `modules/calib3d/src/stereo_geom.cpp` in the OpenCV source checkout and rerun the build.
+
 Open http://127.0.0.1:8000/ and use a [sample pair and calibration](../datasets/v2/README.md). Include both `public/wasm/stereo.js` and `public/wasm/stereo.wasm` from the same build when serving the site. If OpenCV fails to start, check that both files load and select **Retry estimate**. Entering limits manually helps when matching yields no reliable estimate. Reconstruction still requires a working engine.
+
+When a live capture matches a remembered stereo calibration, **Manual values** rectifies both captures with OpenCV and fills the baseline, focal lengths and principal point. Manual reconstruction uses those rectified images. Rebuild both generated engine files after updating the rectification code. Run the live-capture regression against the compiled engine with `STEREO_REAL_WASM=1 node --test --test-name-pattern="Camera preview and capture: dual" v2/camera.test.cjs`. It uses simulated cameras and verifies the rectified geometry and the images passed to Manual reconstruction.
 
 The retry test uses a substitute engine and runs without a build. With Playwright, Chromium and Python available, run `node --test --test-name-pattern="Retry after" v2/middlebury.test.cjs`. Run the full file after building to check real Middlebury reconstructions. See the [Middlebury benchmark](MIDDLEBURY.md) to measure depth error against reference disparities.
 
@@ -73,8 +77,10 @@ Host the Flask app (`server:app`) on a Python WSGI host with HTTPS. Set `STEREO_
 
 ## Calibrate and reconstruct with OpenCV
 
+Image files default to **Stereo calibration** and live cameras default to **Manual values**. You can switch modes on the Calibration step. **Try a sample** in Stereo calibration takes you back to Images and loads the example pair with its calibration.
+
 1. **Images** — Choose the original left and right photos or capture a pair. Both views must have the same dimensions.
-2. **Calibration** — Load the saved JSON for this camera setup and resolution. If you need a new calibration, expand **No saved file?** and select 10–30 matching checkerboard pairs. Keep the cameras fixed, vary the board pose and check the file order. Enter the inner corner counts and the measured square size in millimeters. Select **Calibrate rig** and download the JSON for reuse.
+2. **Calibration** — Load the saved JSON for this camera setup and resolution. If you need a new calibration, expand **No saved file?** and select 10–30 matching checkerboard pairs. Keep the cameras fixed, vary the board pose and check the file order. Enter the inner corner counts and the measured square size in millimeters. Select **Calibrate rig** and download the JSON for reuse. After a two-camera capture, choose **Remember for these cameras** to automatically reload the calibration in the same browser for the same left/right devices and image size. Keep the lenses and mount settings fixed. For two photos taken by moving one phone, use geometry measured for those exact positions.
 3. **Depth range** — With stereo calibration, the app sends the pair and calibration to `POST /api/estimate-depth`. A reduced preview uses consistent stereo matches to estimate the 2nd and 98th depth percentiles with a 10% margin. The histogram shows preview matches within those limits. Edit either field or choose **Use suggested range** to restore both. For manual camera values or an unavailable estimate, enter the distances yourself. Select **Reconstruct 3D**.
 4. **3D result** — The viewer fits the cloud to the canvas. Rotate or zoom, then use **Reset view** to recenter it. Below 20% valid coverage the app suggests checking the range and camera setup. Select **Adjust depth range** to rerun with the same images and calibration.
 

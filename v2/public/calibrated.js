@@ -1,11 +1,14 @@
 import { runStereo, StereoStartupError } from "./wasm-client.js";
-import { currentStereoPair } from "./app.js";
+import { currentStereoPair, cameraCalibrationContext } from "./app.js";
 import { showReconstruction } from "./viewer.js";
 
 const loadFile = document.getElementById("calibration-file");
 const calibrationForm = document.getElementById("calibration-form");
 const calibrationStatus = document.getElementById("calibration-status");
 const download = document.getElementById("download-calibration");
+const remember = document.getElementById("remember-calibration");
+const cameraInfo = document.getElementById("calibration-camera");
+const values = document.getElementById("calibration-values");
 const pairs = document.getElementById("calibration-pairs");
 const calibrate = calibrationForm.querySelector("button[type=submit]");
 const calibrationReadiness = document.getElementById("calibration-readiness");
@@ -15,6 +18,9 @@ const cancel = document.getElementById("cancel-calibrated");
 const status = document.getElementById("sgbm-status");
 const readiness = document.getElementById("sgbm-readiness");
 let calibration;
+let rememberedCalibration;
+let contextKey = "files";
+let fileCalibration;
 let active;
 let calibrating = false;
 
@@ -43,7 +49,8 @@ export function useCalibration(value, filename) {
     }
   }
   calibration = value;
-  download.hidden = false;
+  if (contextKey === "files") fileCalibration = value;
+  renderCalibration();
   let message = (filename ? "Loaded " + filename : "Calibration created")
     + " · " + value.image_size.join(" × ") + " px.";
   if (Number.isFinite(value.rms_px?.stereo)) {
@@ -53,10 +60,68 @@ export function useCalibration(value, filename) {
   report(calibrationStatus, message);
 }
 
+function renderCalibration() {
+  download.hidden = !calibration;
+  values.hidden = !calibration;
+  if (!calibration) return;
+  const format = number => number.toFixed(2);
+  const intrinsics = ([[fx, , cx], [, fy, cy]]) =>
+    `fx ${format(fx)}, fy ${format(fy)}, cx ${format(cx)}, cy ${format(cy)}`;
+  values.textContent = `Camera separation ${format(Math.hypot(...calibration.translation))} mm. `
+    + `Left lens (px) ${intrinsics(calibration.left_matrix)}. Right lens (px) ${intrinsics(calibration.right_matrix)}.`;
+}
+
+function syncCameraCalibration() {
+  const context = cameraCalibrationContext();
+  if (context?.key !== contextKey) {
+    if (contextKey === "files") fileCalibration = calibration;
+    contextKey = context?.key;
+    calibration = undefined;
+    rememberedCalibration = undefined;
+    loadFile.value = "";
+    report(calibrationStatus, "");
+    if (contextKey === "files" && fileCalibration) {
+      useCalibration(fileCalibration, "image-file calibration");
+    } else if (context?.devices?.length === 2 && typeof contextKey === "string") {
+      try {
+        const saved = localStorage.getItem(contextKey);
+        if (saved) {
+          useCalibration(JSON.parse(saved), "saved camera calibration");
+          rememberedCalibration = calibration;
+        }
+      } catch {
+        report(calibrationStatus, "Could not load the saved calibration. Load a matching calibration JSON.", true);
+      }
+    }
+    renderCalibration();
+  }
+  cameraInfo.hidden = !context?.devices;
+  if (context?.devices?.length === 1) {
+    cameraInfo.textContent = `${context.devices[0].label} took both photos. Moving the camera changes the stereo geometry. Use a calibration for these exact positions, or enter measured values for a rectified pair.`;
+  } else if (context?.devices?.length === 2) {
+    const [left, right] = context.devices;
+    cameraInfo.textContent = `Left: ${left.label}. Right: ${right.label}. Load or create a calibration for this setup to remember it in this browser. Recalibrate if the mounting or lens settings change.`;
+  }
+  remember.hidden = !context?.devices || typeof contextKey !== "string" || Boolean(calibrationIssueForPair(currentStereoPair()));
+}
+
+remember.addEventListener("click", () => {
+  if (remember.hidden || calibrationIssueForPair(currentStereoPair())) return;
+  try {
+    localStorage.setItem(contextKey, JSON.stringify(calibration));
+    rememberedCalibration = calibration;
+    report(calibrationStatus, "Calibration saved for these cameras and resolution in this browser.");
+    document.dispatchEvent(new Event("calibration-change"));
+  } catch {
+    report(calibrationStatus, "Could not save in this browser. Download the calibration JSON to reuse it.", true);
+  }
+});
+
 export function clearSampleCalibration(value) {
   if (calibration !== value) return;
   calibration = undefined;
-  download.hidden = true;
+  if (fileCalibration === value) fileCalibration = undefined;
+  renderCalibration();
   report(calibrationStatus, "");
   document.dispatchEvent(new Event("calibration-change"));
   syncReadiness();
@@ -65,14 +130,16 @@ export function clearSampleCalibration(value) {
 loadFile.addEventListener("change", async () => {
   const file = loadFile.files[0];
   if (!file) return;
+  const scope = contextKey;
   loadFile.disabled = true;
   syncReadiness();
   try {
     if (file.size > 128 * 1024) throw new Error("Calibration JSON must be smaller than 128 KiB.");
-    useCalibration(JSON.parse(await file.text()), file.name);
+    const value = JSON.parse(await file.text());
+    if (scope === contextKey) useCalibration(value, file.name);
   } catch (error) {
     loadFile.value = "";
-    report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
+    if (scope === contextKey) report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
     loadFile.disabled = false;
     syncReadiness();
@@ -116,6 +183,10 @@ export function calibrationIssueForPair(pair) {
   return "";
 }
 
+export function savedCalibrationForPair(pair) {
+  if (rememberedCalibration === calibration && !calibrationIssueForPair(pair)) return calibration;
+}
+
 function calibratedIssue(pair) {
   const issue = calibrationIssueForPair(pair);
   if (issue) return issue;
@@ -128,6 +199,7 @@ function calibratedIssue(pair) {
 }
 
 function syncReadiness() {
+  syncCameraCalibration();
   document.dispatchEvent(new Event("calibration-change"));
   const calibrationBlocker = calibrationIssue();
   calibrate.disabled = Boolean(calibrating || loadFile.disabled || calibrationBlocker);
@@ -169,15 +241,19 @@ calibrationForm.addEventListener("submit", async (event) => {
     rows: fields.rows.valueAsNumber,
     square_mm: fields.square_mm.valueAsNumber,
   };
+  const scope = contextKey;
   calibrating = true;
   loadFile.disabled = true;
   syncReadiness();
   report(calibrationStatus, "Detecting checkerboards and calibrating the rig…");
   try {
-    useCalibration(await runStereo(data));
-    loadFile.value = "";
+    const value = await runStereo(data);
+    if (scope === contextKey) {
+      useCalibration(value);
+      loadFile.value = "";
+    }
   } catch (error) {
-    report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
+    if (scope === contextKey) report(calibrationStatus, error.message + (calibration ? " Previous calibration remains loaded." : ""), true);
   } finally {
     calibrating = false;
     loadFile.disabled = false;

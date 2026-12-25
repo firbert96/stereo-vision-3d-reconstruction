@@ -36,7 +36,9 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
       media.getUserMedia = async options => {
         const id = options.video.deviceId?.exact;
         if (id === "second" && mode === "busy") throw new DOMException("Busy", "NotReadableError");
-        const stream = await open(id === "second" ? { video: true } : options);
+        const stream = await open(mode === "dual"
+          ? { video: { width: { exact: 640 }, height: { exact: 480 } } }
+          : id === "second" ? { video: true } : options);
         window.tracks.push(...stream.getTracks());
         if (id && mode === "cancel") await new Promise(resolve => { window.finishOpen = resolve; });
         return stream;
@@ -66,13 +68,126 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel"]) {
       await page.click("#capture");
       if (mode !== "dual") {
         assert.ok(await page.isDisabled("#pair-next"));
-        assert.equal(await page.innerText("#capture"), "Capture right");
+        await page.getByRole("button", { name: "Capture right", exact: true }).waitFor();
         await page.click("#capture");
       }
       await page.waitForSelector("#pair-next:enabled");
       for (const side of ["left","right"]) await page.waitForSelector("#" + side + "-image:visible");
     }
     await page.waitForFunction(() => window.tracks.every(t => t.readyState === "ended"));
+    if (mode === "dual") {
+      const first = await page.inputValue("#left-camera");
+      const imageSize = await page.locator("#left-image").evaluate(image => [image.naturalWidth, image.naturalHeight]);
+      const matrix = [[600, 0, 320], [0, 600, 240], [0, 0, 1]];
+      const realEngine = process.env.STEREO_REAL_WASM === "1";
+      const distortion = [0.15, 0, 0, 0, 0];
+      const rawHashes = await page.evaluate(async () => Promise.all(["left", "right"].map(async side => {
+        const bitmap = await createImageBitmap(await (await fetch(document.getElementById(side + "-image").src)).blob(),
+          {colorSpaceConversion: "none"});
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels))).join(",");
+      })));
+      const calibration = {
+        version: 1, units: "mm", image_size: imageSize,
+        left_matrix: matrix, right_matrix: matrix, rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        left_distortion: distortion, right_distortion: distortion, translation: [-75, 0, 0],
+      };
+      await page.click("#pair-next");
+      assert.ok(await page.isChecked('[name=geometry][value=manual]'));
+      await page.check('[name=geometry][value=calibrated]');
+      assert.ok(await page.isDisabled("#geometry-next"));
+      await page.setInputFiles("#calibration-file", {
+        name: "rig.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(calibration)),
+      });
+      await page.click("#remember-calibration");
+      assert.match(await page.innerText("#calibration-values"), /75.00 mm/);
+
+      // Exercise the real worker protocol with a deterministic OpenCV module.
+      if (!realEngine) await page.route("**/wasm/stereo.js", route => route.fulfill({
+        contentType: "text/javascript",
+        body: `export default async function () {
+          let offset = 1;
+          return {
+            HEAPU8: new Uint8Array(2 * ${imageSize[0] * imageSize[1] * 4} + 1),
+            _malloc(size) { const start = offset; offset += size; return start; },
+            rectifyPair(left, right, calibration) {
+              if (calibration.translation[0] !== -75 || left.width !== right.width) throw Error("Wrong inputs");
+              const size = left.width * left.height * 4;
+              return {
+                left: new Uint8Array(size).fill(11), right: new Uint8Array(size).fill(22),
+                geometry: { baseline: 75, fx: 610, fy: 610, cx: 310, cy: 230 },
+              };
+            },
+          };
+        }`,
+      }));
+      await page.route("**/stereo-worker.js", route => route.fulfill({
+        contentType: "text/javascript",
+        body: `self.onmessage = async ({data}) => {
+          const {left, right, geometry} = data;
+          const rawHashes = ${JSON.stringify(rawHashes)};
+          const hashes = await Promise.all([left, right].map(async pixels =>
+            Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels))).join(",")));
+          const changed = hashes.every((hash, i) => hash !== rawHashes[i]);
+          const expected = ${realEngine}
+            ? Math.abs(geometry.baseline - 75) < 0.000001 && geometry.fx > 600 && geometry.fy === geometry.fx
+            : left[0] === 11 && right[0] === 22 && geometry.fx === 610;
+          self.postMessage({ error: changed && expected
+            ? "Received rectified captures" : "Received unexpected reconstruction inputs" });
+        };`,
+      }));
+      await page.check('[name=geometry][value=manual]');
+      await page.waitForSelector("#geometry-next:enabled");
+      const [baseline, fx, fy, cx, cy] = await Promise.all(
+        ["baseline", "fx", "fy", "cx", "cy"].map(async name => Number(await page.inputValue(`[name=${name}]`))),
+      );
+      assert.ok(Math.abs(baseline - 75) < 0.000001);
+      if (realEngine) {
+        assert.deepEqual(imageSize, [640, 480]);
+        // Reference values from OpenCV 4.14 stereoRectify for the distorted 640 × 480 fixture.
+        assert.ok(Math.abs(fx - 635.6646303) < 0.001);
+        assert.ok(Math.abs(cx - 319.9416580) < 0.001);
+        assert.ok(Math.abs(cy - 239.9549675) < 0.001);
+      } else {
+        assert.equal(fx, 610);
+      }
+      assert.equal(fx, fy);
+      assert.ok(cx > 0 && cx < imageSize[0] && cy > 0 && cy < imageSize[1]);
+      assert.ok(await page.isChecked("#manual-alignment"));
+      await page.click("#geometry-next");
+      await page.fill("[name=near]", "1000");
+      await page.fill("[name=far]", "3000");
+      await page.click("#reconstruct");
+      await page.getByText("Received rectified captures", {exact: true}).waitFor();
+      await page.locator('#sgbm-form [data-back]').click();
+      await page.check('[name=geometry][value=calibrated]');
+
+      for (const [left, right, matches] of [
+        ["second", first, false],
+        [first, "second", true],
+        [first, "", false],
+      ]) {
+        await page.click("#geometry-heading ~ footer [data-back]");
+        await page.selectOption("#left-camera", left);
+        await page.selectOption("#right-camera", right);
+        await page.click("#start-preview");
+        await page.click("#capture");
+        if (!right) await page.getByRole("button", { name: "Capture right", exact: true }).click();
+        await page.click("#pair-next");
+        assert.equal(await page.isEnabled("#geometry-next"), matches);
+        assert.equal(await page.isVisible("#calibration-values"), matches);
+        if (!right) {
+          assert.match(await page.innerText("#calibration-camera"), /took both photos/);
+          await page.check('[name=geometry][value=manual]');
+          assert.equal(await page.inputValue('[name=fx]'), "");
+          assert.ok(!await page.isChecked("#manual-alignment"));
+        }
+      }
+    }
   });
 }
 for (const mode of ["pair", "front", "busy", "duplicate", "frozen", "denied", "lower resolution"]) {

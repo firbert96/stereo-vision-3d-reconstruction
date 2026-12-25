@@ -30,6 +30,20 @@ for (const field of document.querySelectorAll('[name="source"], #left-file, #rig
   field.addEventListener("change", leaveSample, { capture: true });
 }
 
+for (const source of document.querySelectorAll('[name="source"]')) {
+  source.addEventListener("change", () => {
+    const mode = source.value === "cameras" ? "manual" : "calibrated";
+    const geometry = document.querySelector(`[name="geometry"][value="${mode}"]`);
+    geometry.checked = true;
+    geometry.dispatchEvent(new Event("change"));
+  });
+}
+
+byId("try-calibration-sample").addEventListener("click", () => {
+  showStep(0);
+  sampleButton.click();
+});
+
 sampleButton.addEventListener("click", async () => {
   leaveSample();
   const request = new AbortController();
@@ -59,9 +73,6 @@ sampleButton.addEventListener("click", async () => {
     source.dispatchEvent(new Event("change"));
     byId("calibration-file").value = "";
     useCalibration(calibration, "Built-in sample");
-    const geometry = document.querySelector('[name="geometry"][value="calibrated"]');
-    geometry.checked = true;
-    geometry.dispatchEvent(new Event("change"));
     sample = { calibration, range: [500, 1000] };
     setSamplePair(images.map(image => ({ ...image, url: URL.createObjectURL(image.blob) })));
     byId("pair-status").textContent = "Built-in sample · 640 × 360 px";
