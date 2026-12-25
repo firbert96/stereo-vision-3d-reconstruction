@@ -15,6 +15,8 @@ Open http://127.0.0.1:8000/ and use a [sample pair and calibration](../datasets/
 
 When a live capture matches a loaded or remembered stereo calibration, **Manual values** rectifies both captures with OpenCV and fills the baseline, focal lengths and principal point. Manual reconstruction uses those rectified images. Remembered calibrations are stored per browser and site address, so load the calibration JSON again when switching between the custom domain and the Workers URL. Rebuild both generated engine files after updating the rectification code. Run the live-capture regression against the compiled engine with `STEREO_REAL_WASM=1 node --test --test-name-pattern="Camera preview and capture: dual" v2/camera.test.cjs`. It uses simulated cameras and verifies the rectified geometry and the images passed to Manual reconstruction.
 
+On touch devices, **Auto camera** tries two rear streams and falls back to one camera when they cannot run together. You can still select **One camera**, **Dual rear cameras**, or use **Find cameras** for manual selection.
+
 With **Live cameras → One camera**, capture the left view, move the phone sideways without turning or zooming, then capture the right view and choose **Build 3D shape**. The app matches details across both photos and triangulates a sparse point cloud. The view uses relative scale and skips the metric depth settings. The app reuses compatible lens values when available and otherwise estimates them. Use a stationary, textured scene and keep the same subject in both views.
 
 Run the compiled-engine coverage for this workflow with `STEREO_REAL_WASM=1 node --test --test-name-pattern="Camera preview and capture: (relative|still|photos|dual)" v2/camera.test.cjs`.

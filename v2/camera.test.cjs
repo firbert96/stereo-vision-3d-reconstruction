@@ -259,7 +259,7 @@ for (const mode of ["phone", "one", "busy", "dual", "cancel", ...relativeCases])
     }
   });
 }
-for (const mode of ["pair", "front", "busy", "duplicate", "frozen", "denied", "lower resolution"]) {
+for (const mode of ["pair", "front", "busy", "duplicate", "frozen", "denied", "lower resolution", "rear constraint unavailable", "manual pair"]) {
   test("Dual rear detection: " + mode, async t => {
     const page = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     t.after(() => page.close());
@@ -278,7 +278,11 @@ for (const mode of ["pair", "front", "busy", "duplicate", "frozen", "denied", "l
         if (mode === "denied") throw new DOMException("Denied", "NotAllowedError");
         const id = video.deviceId?.exact || "main";
         window.requests.push(id);
-        if (video.facingMode?.exact !== "environment") throw new Error("Expected rear constraints");
+        if (mode === "rear constraint unavailable") {
+          if (video.facingMode?.exact === "environment") throw new DOMException("Unavailable", "OverconstrainedError");
+        } else if (video.facingMode?.exact !== "environment") {
+          throw new Error("Expected rear constraints");
+        }
         if (id === "wide" && (mode === "busy" || (mode === "lower resolution" && video.width.ideal > 640)))
           throw new DOMException("Camera in use", "NotReadableError");
         const stream = await open({video: {width: video.width, height: video.height}});
@@ -292,15 +296,18 @@ for (const mode of ["pair", "front", "busy", "duplicate", "frozen", "denied", "l
     }, mode);
     await page.goto(origin);
     await page.check('[name=source][value=cameras]');
-    await page.click("#dual-rear");
+    const trigger = mode === "manual pair" ? "#dual-rear" : "#auto-camera";
+    assert.ok(await page.isVisible("#auto-camera"));
+    assert.equal(await page.evaluate(() => window.requests.length), 0);
+    await page.click(trigger);
     if (mode === "denied") {
       await page.waitForSelector('#pair-status[data-error="true"]');
-      assert.ok(await page.isEnabled("#dual-rear"));
+      assert.ok(await page.isEnabled(trigger));
     } else {
       await page.waitForSelector("#capture:enabled");
       const message = await page.innerText("#pair-status");
       assert.ok(!(await page.evaluate(() => window.requests)).includes("front"));
-      if (mode === "pair" || mode === "lower resolution") {
+      if (["pair", "lower resolution", "manual pair"].includes(mode)) {
         assert.match(message, /Two rear streams active/);
         assert.equal(await page.innerText("#capture"), "Capture pair");
         assert.ok(await page.isVisible("#right-video"));
