@@ -18,7 +18,6 @@ const cancel = document.getElementById("cancel-calibrated");
 const status = document.getElementById("sgbm-status");
 const readiness = document.getElementById("sgbm-readiness");
 let calibration;
-let rememberedCalibration;
 let contextKey = "files";
 let fileCalibration;
 let active;
@@ -77,7 +76,6 @@ function syncCameraCalibration() {
     if (contextKey === "files") fileCalibration = calibration;
     contextKey = context?.key;
     calibration = undefined;
-    rememberedCalibration = undefined;
     loadFile.value = "";
     report(calibrationStatus, "");
     if (contextKey === "files" && fileCalibration) {
@@ -87,7 +85,6 @@ function syncCameraCalibration() {
         const saved = localStorage.getItem(contextKey);
         if (saved) {
           useCalibration(JSON.parse(saved), "saved camera calibration");
-          rememberedCalibration = calibration;
         }
       } catch {
         report(calibrationStatus, "Could not load the saved calibration. Load a matching calibration JSON.", true);
@@ -109,7 +106,6 @@ remember.addEventListener("click", () => {
   if (remember.hidden || calibrationIssueForPair(currentStereoPair())) return;
   try {
     localStorage.setItem(contextKey, JSON.stringify(calibration));
-    rememberedCalibration = calibration;
     report(calibrationStatus, "Calibration saved for these cameras and resolution in this browser.");
     document.dispatchEvent(new Event("calibration-change"));
   } catch {
@@ -183,8 +179,31 @@ export function calibrationIssueForPair(pair) {
   return "";
 }
 
-export function savedCalibrationForPair(pair) {
-  if (rememberedCalibration === calibration && !calibrationIssueForPair(pair)) return calibration;
+export function savedPhoneLens(device, width, height) {
+  const prefix = "stereo-calibration:";
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const [left, right, w, h] = JSON.parse(key.slice(prefix.length));
+      if (w !== width || h !== height || (device.id !== left && device.id !== right)) continue;
+      const data = JSON.parse(localStorage.getItem(key));
+      const side = device.id === left ? "left" : "right";
+      const matrix = data?.[side + "_matrix"];
+      const distortion = data?.[side + "_distortion"];
+      if (data?.version === 1 && matrix?.length === 3 &&
+          matrix.every(row => Array.isArray(row) && row.length === 3 && row.every(Number.isFinite)) &&
+          matrix[0][0] > 0 && matrix[1][1] > 0 &&
+          Array.isArray(distortion) && [4, 5, 8, 12, 14].includes(distortion.length) &&
+          distortion.every(Number.isFinite)) return { matrix, distortion };
+    }
+  } catch {
+    // An unavailable browser store leaves the phone workflow on estimated intrinsics.
+  }
+}
+
+export function liveCalibrationForPair(pair) {
+  if (cameraCalibrationContext()?.devices?.length === 2 && !calibrationIssueForPair(pair)) return calibration;
 }
 
 function calibratedIssue(pair) {

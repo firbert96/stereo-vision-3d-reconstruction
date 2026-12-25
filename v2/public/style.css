@@ -94,3 +94,41 @@ input[type=file] { min-width: 0; width: 100%; }
   .dual-live .frame { aspect-ratio: 3 / 4; }
   .dual-live .device-control { grid-template-columns: minmax(0, 1fr); }
 }
+
+#capture-controls {
+  position: sticky;
+  bottom: .5rem;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .55rem .75rem;
+  margin-top: .75rem;
+  padding: .7rem;
+  padding-bottom: max(.7rem, env(safe-area-inset-bottom));
+  background: #f7fbf9;
+  border: 1px solid #c2d7cf;
+  border-radius: .75rem;
+  box-shadow: 0 4px 18px #17282b1f;
+}
+#capture-controls[hidden] { display: none; }
+#capture-controls .status { grid-column: 1 / -1; margin: 0; }
+#capture-controls button { min-height: 3rem; }
+#capture-controls .shutter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  min-height: 3.5rem;
+  font-weight: 700;
+}
+.shutter-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px #0c655d;
+  background: currentColor;
+}
+#load-live-calibration { margin-top: .5rem; }

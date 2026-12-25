@@ -1,5 +1,5 @@
-import { currentStereoPair, stereoPairIssue } from "./app.js";
-import { savedCalibrationForPair } from "./calibrated.js";
+import { cameraCalibrationContext, currentStereoPair, stereoPairIssue } from "./app.js";
+import { calibrationIssueForPair, liveCalibrationForPair } from "./calibrated.js";
 import { runStereo } from "./wasm-client.js";
 import { disparityRange } from "./stereo.js";
 import { showReconstruction } from "./viewer.js";
@@ -11,6 +11,7 @@ const cancel = document.getElementById("cancel-reconstruction");
 const status = document.getElementById("reconstruction-status");
 const readiness = document.getElementById("manual-readiness");
 const rectifyStatus = document.getElementById("manual-rectification-status");
+const loadLiveCalibration = document.getElementById("load-live-calibration");
 const alignment = document.getElementById("manual-alignment");
 const manual = document.querySelector('[name="geometry"][value="manual"]');
 const keys = ["baseline", "fx", "fy", "cx", "cy"];
@@ -19,7 +20,7 @@ let rectification;
 
 async function prepareManualPair() {
   const pair = currentStereoPair();
-  const calibration = savedCalibrationForPair(pair);
+  const calibration = liveCalibrationForPair(pair);
   if (rectification && (calibration !== rectification.calibration ||
       pair.some((image, index) => image !== rectification.pair[index]))) {
     rectification.controller.abort();
@@ -35,14 +36,31 @@ async function prepareManualPair() {
     cancelReconstruction();
     camera.dispatchEvent(new Event("input"));
   }
-  if (!manual.checked || !calibration || rectification) return;
+  if (!manual.checked) return;
+  const devices = cameraCalibrationContext()?.devices;
+  const livePair = devices && !stereoPairIssue(pair);
+  loadLiveCalibration.hidden = !livePair || devices.length !== 2 || Boolean(calibration);
+  if (!calibration) {
+    rectifyStatus.hidden = !livePair;
+    rectifyStatus.dataset.error = "false";
+    if (livePair) {
+      rectifyStatus.textContent = devices.length === 1
+        ? "One camera took both photos. Automatic values require a fixed two-camera setup. Enter measured values for these positions if the pair is rectified."
+        : `${pair[0].width} × ${pair[0].height} px · ${devices[0].label} (left), ${devices[1].label} (right). `
+          + (calibrationIssueForPair(pair) === "Load or create a stereo calibration."
+            ? "No matching calibration is available on this site. Load a calibration JSON to fill in the values, or remember it here for future captures."
+            : calibrationIssueForPair(pair));
+    }
+    return;
+  }
+  if (rectification) return;
 
   const controller = new AbortController();
   const job = { pair, calibration, controller, pending: true };
   rectification = job;
   rectifyStatus.hidden = false;
   rectifyStatus.dataset.error = "false";
-  rectifyStatus.textContent = "Rectifying the captures with your saved calibration…";
+  rectifyStatus.textContent = "Rectifying the captures with the matching calibration…";
   const initialValues = Object.fromEntries(keys.map(key => [key, camera.elements[key].value]));
   alignment.checked = false;
   camera.dispatchEvent(new Event("input"));
@@ -65,7 +83,7 @@ async function prepareManualPair() {
       if (field.value === initialValues[key]) field.value = geometry[key];
     }
     alignment.checked = keys.every(key => camera.elements[key].valueAsNumber === geometry[key]);
-    rectifyStatus.textContent = "Manual reconstruction will use captures rectified with your saved calibration.";
+    rectifyStatus.textContent = "Manual reconstruction will use captures rectified with the matching calibration.";
   } catch (error) {
     if (rectification !== job) return;
     alignment.checked = false;
@@ -209,5 +227,11 @@ for (const mode of document.querySelectorAll('[name="geometry"], [name="source"]
   mode.addEventListener("change", cancelReconstruction);
   if (mode.name === "geometry") mode.addEventListener("change", prepareManualPair);
 }
+loadLiveCalibration.addEventListener("click", () => {
+  const calibrated = document.querySelector('[name="geometry"][value="calibrated"]');
+  calibrated.checked = true;
+  calibrated.dispatchEvent(new Event("change"));
+  document.getElementById("calibration-file").focus();
+});
 document.addEventListener("calibration-change", prepareManualPair);
 syncReadiness();

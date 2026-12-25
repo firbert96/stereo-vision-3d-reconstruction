@@ -1,6 +1,7 @@
 #include <emscripten/bind.h>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
+#include <opencv2/features2d.hpp>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -127,6 +128,89 @@ static Mat supportedMatches(Mat strict, Mat candidates) {
 
     filterSpeckles(candidates, 0, maxIsland, maxStep);
     return countNonZero(candidates) > initial ? candidates : strict;
+}
+
+static val reconstructRelative(val left, val right, val lens) {
+    try {
+        Mat images[] = {rgba(left), rgba(right)};
+        Size size = images[0].size();
+        require(size == images[1].size(), "The two photos must have the same dimensions.");
+        const double focal = std::max(size.width, size.height);
+        Mat k = (Mat_<double>(3, 3) << focal, 0, (size.width - 1) / 2.0,
+            0, focal, (size.height - 1) / 2.0, 0, 0, 1);
+        Mat distortion;
+        if (!lens.isUndefined() && !lens.isNull()) {
+            k = matrix(lens["matrix"], 3);
+            distortion = matrix(lens["distortion"], 1);
+        }
+
+        auto detector = ORB::create(2400);
+        vector<KeyPoint> keypoints[2];
+        Mat descriptors[2];
+        for (int side = 0; side < 2; ++side) {
+            Mat gray;
+            cvtColor(images[side], gray, COLOR_RGBA2GRAY);
+            detector->detectAndCompute(gray, noArray(), keypoints[side], descriptors[side]);
+        }
+        const char* detail = "Could not match enough scene detail. Retake both photos in good light and keep the same subject in view.";
+        require(descriptors[0].rows >= 30 && descriptors[1].rows >= 30, detail);
+        BFMatcher matcher(NORM_HAMMING);
+        vector<vector<DMatch>> forward;
+        vector<DMatch> reverse;
+        matcher.knnMatch(descriptors[0], descriptors[1], forward, 2);
+        matcher.match(descriptors[1], descriptors[0], reverse);
+        vector<int> reverseIndex(descriptors[1].rows, -1);
+        for (const auto& match : reverse) reverseIndex[match.queryIdx] = match.trainIdx;
+
+        vector<Point2d> pixels[2], normalized[2];
+        for (const auto& matches : forward) {
+            if (matches.size() < 2) continue;
+            const auto& match = matches[0];
+            if (match.distance >= 0.8f * matches[1].distance ||
+                    reverseIndex[match.trainIdx] != match.queryIdx) continue;
+            pixels[0].push_back(keypoints[0][match.queryIdx].pt);
+            pixels[1].push_back(keypoints[1][match.trainIdx].pt);
+        }
+        require(pixels[0].size() >= 30, detail);
+        for (int side = 0; side < 2; ++side) undistortPoints(pixels[side], normalized[side], k, distortion);
+
+        const char* motion = "Could not recover enough sideways movement. Retake both photos, move the phone sideways without turning, and keep the scene still.";
+        Mat mask, rotation, translation;
+        const Mat identity = Mat::eye(3, 3, CV_64F);
+        const double threshold = 1.5 / std::min(k.at<double>(0, 0), k.at<double>(1, 1));
+        Mat essential = findEssentialMat(normalized[0], normalized[1], identity, RANSAC, 0.999, threshold, 2000, mask);
+        require(essential.rows == 3 && essential.cols == 3, motion);
+        const int inliers = recoverPose(essential, normalized[0], normalized[1], identity, rotation, translation, mask);
+        require(inliers >= 24 && inliers >= 0.2 * pixels[0].size(), motion);
+
+        Mat projection[2] = {Mat::eye(3, 4, CV_64F), Mat()};
+        hconcat(rotation, translation, projection[1]);
+        Mat homogeneous;
+        triangulatePoints(projection[0], projection[1], normalized[0], normalized[1], homogeneous);
+        Matx33d rightRotation(rotation);
+        const Vec3d rightTranslation(translation);
+        vector<float> points;
+        for (int i = 0; i < homogeneous.cols; ++i) {
+            if (!mask.at<uchar>(i)) continue;
+            double w = homogeneous.at<double>(3, i);
+            if (!std::isfinite(w) || std::abs(w) < 1e-9) continue;
+            Vec3d p(homogeneous.at<double>(0, i) / w, homogeneous.at<double>(1, i) / w,
+                    homogeneous.at<double>(2, i) / w);
+            Vec3d q = rightRotation * p + rightTranslation;
+            if (!(p[2] > 0 && q[2] > 0 && norm(p) < 50 && norm(q) < 50)) continue;
+            if (norm(Point2d(p[0] / p[2], p[1] / p[2]) - normalized[0][i]) > threshold ||
+                norm(Point2d(q[0] / q[2], q[1] / q[2]) - normalized[1][i]) > threshold) continue;
+            const auto color = images[0].at<Vec4b>(cvRound(pixels[0][i].y), cvRound(pixels[0][i].x));
+            points.insert(points.end(), {float(p[0]), float(p[1]), float(p[2]),
+                color[0] / 255.f, color[1] / 255.f, color[2] / 255.f});
+        }
+        require(points.size() >= 24 * 6, motion);
+        val result = val::object();
+        result.set("points", val(emscripten::typed_memory_view(points.size(), points.data())).call<val>("slice"));
+        return result;
+    } catch (const std::exception& e) {
+        return val(std::string(e.what()));
+    }
 }
 
 static val rectifyPair(val left, val right, val config) {
@@ -352,6 +436,7 @@ public:
 EMSCRIPTEN_BINDINGS(stereo) {
     emscripten::function("process", &process);
     emscripten::function("rectifyPair", &rectifyPair);
+    emscripten::function("reconstructRelative", &reconstructRelative);
     emscripten::class_<Checkerboards>("Checkerboards")
         .constructor<>()
         .function("add", &Checkerboards::add)

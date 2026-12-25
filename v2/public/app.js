@@ -14,11 +14,14 @@ const views = ["left", "right"].map((side) => ({
 
 const status = byId("pair-status");
 const dual = byId("dual-rear");
+const phone = byId("one-camera");
 let dualLive = false;
 let fallback = "";
 const find = byId("find-cameras");
 const start = byId("start-preview");
 const capture = byId("capture");
+const captureControls = byId("capture-controls");
+const captureLabel = byId("capture-label");
 const stop = byId("stop-preview");
 const activeStreams = new Set();
 let live = false;
@@ -117,10 +120,14 @@ function renderViews() {
   views[0].video.closest("article").querySelector("h3").textContent =
     previewing && firstFrame ? "Right view" : "Left view";
   dual.disabled = cameraTask || previewing;
+  phone.disabled = dual.disabled;
   views[0].video.closest(".views").classList.toggle("dual-live", previewing && !single());
   find.disabled = cameraTask || previewing;
   start.disabled = cameraTask || previewing || !validCameraSelection();
-  capture.textContent = previewing && single() ? (firstFrame ? "Capture right" : "Capture left") : "Capture pair";
+  captureControls.hidden = !previewing;
+  const statusContainer = previewing ? captureControls : byId("camera-controls");
+  if (live && status.parentElement !== statusContainer) statusContainer.append(status);
+  captureLabel.textContent = previewing && single() ? (firstFrame ? "Capture right" : "Capture left") : "Capture pair";
   capture.disabled = cameraTask || !previewing || Boolean(frameIssue());
   stop.disabled = !previewing;
   for (const view of views) {
@@ -132,7 +139,7 @@ function renderViews() {
 function reportPair() {
   const [left, right] = views.map((view) => live ? view.captured : view.selected);
   if (!left || !right) {
-    if (live) report("Tap Dual rear cameras to test your phone, or Find cameras for manual selection.");
+    if (live) report("Choose One camera for two photos, Dual rear cameras to try a fixed phone pair, or Find cameras to select a rig.");
     else if (left || right) report("Select the " + (left ? "right" : "left") + " image.");
     else report("Select a left and right image.");
   } else if (left.width !== right.width || left.height !== right.height) {
@@ -389,6 +396,17 @@ async function checkFrames(current) {
   }
 }
 
+phone.addEventListener("click", () => runCameraTask(async current => {
+  previewing = true;
+  renderViews();
+  const result = await discover(current);
+  if (!result || !current()) return;
+  if (!views[0].device.value) throw new Error("No camera found. Check browser permissions.");
+  views[1].device.value = "";
+  report("Starting camera preview…");
+  await openCamera(views[0], current);
+}));
+
 dual.addEventListener("click", () => runCameraTask(async current => {
   previewing = true;
   renderViews();
@@ -449,6 +467,7 @@ function snapshot(video) {
 }
 
 capture.addEventListener("click", () => runCameraTask(async (current) => {
+  report("Capturing…");
   if (dualLive) {
     await checkFrames(current);
     if (!current()) return;
@@ -481,6 +500,7 @@ capture.addEventListener("click", () => runCameraTask(async (current) => {
   }
   closePreview();
   reportPair();
+  byId("pair-next").focus({ preventScroll: true });
 }));
 
 stop.addEventListener("click", () => {

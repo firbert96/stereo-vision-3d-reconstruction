@@ -52,7 +52,12 @@ self.onmessage = async ({ data }) => {
       if (data.operation === "rectify" && typeof module.rectifyPair !== "function") {
         throw new Error("Update the OpenCV engine to enable automatic rectification.");
       }
-      result = data.operation === "rectify"
+      if (data.operation === "relative") {
+        if (typeof module.reconstructRelative !== "function") {
+          throw new Error("Update the OpenCV engine to build a relative 3D view.");
+        }
+        result = checked(module.reconstructRelative(left, right, data.lens));
+      } else result = data.operation === "rectify"
         ? checked(module.rectifyPair(left, right, data.calibration))
         : checked(module.process(left, right, data.calibration,
           data.operation === "estimate-depth", data.near || 0, data.far || 0));
