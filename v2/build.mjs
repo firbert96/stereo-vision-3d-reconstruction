@@ -6,19 +6,23 @@ import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir("dist", { recursive: true });
 for (const file of await readdir("dist", { withFileTypes: true })) {
-  if (file.isFile() && /^chunk-[A-Z0-9]+\.js$/.test(file.name)) await unlink("dist/" + file.name);
+  if (file.isFile() && (file.name === "wasm-client.js" || /^chunk-[A-Z0-9]+\.js$/.test(file.name))) {
+    await unlink("dist/" + file.name);
+  }
 }
 await build({
-  absWorkingDir: process.cwd(), outdir: "dist", bundle: true, minify: true,
+  absWorkingDir: process.cwd(), outdir: "dist", bundle: true, minify: true, treeShaking: true,
   format: "esm", splitting: true, target: "es2022", chunkNames: "chunk-[hash]",
   entryPoints: Object.fromEntries(
-    ["wizard.js", "stereo-worker.js", "wasm-worker.js", "wasm-client.js", "style.css"]
+    ["wizard.js", "stereo-worker.js", "wasm-worker.js", "style.css"]
       .map(name => [name.split(".")[0], "public/" + name])),
   external: ["./wasm/stereo.js"],
 });
-await mkdir("dist/sample", { recursive: true });
-for (const name of ["left.png", "right.png", "calibration.json"]) {
-  await copyFile("../datasets/v2/synthetic-close/" + name, "dist/sample/" + name);
+for (const target of ["public/sample", "dist/sample"]) {
+  await mkdir(target, { recursive: true });
+  for (const name of ["left.png", "right.png", "calibration.json"]) {
+    await copyFile("../datasets/v2/synthetic-close/" + name, target + "/" + name);
+  }
 }
 await mkdir("dist/wasm", { recursive: true });
 for (const name of ["favicon.svg", "wasm/stereo.js", "wasm/stereo.wasm"]) {

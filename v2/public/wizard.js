@@ -36,7 +36,7 @@ async function buildRelative(pair) {
   const job = { controller, pair };
   relativeJob = job;
   relativeStatus.dataset.error = "false";
-  relativeStatus.textContent = "Matching the two photos and building your 3D shape…";
+  relativeStatus.textContent = "Matching details and estimating depth across the two photos…";
   sync();
   try {
     const result = await runStereo({ operation: "relative", left: left.blob, right: right.blob, lens }, controller.signal);
@@ -105,7 +105,11 @@ sampleButton.addEventListener("click", async () => {
   sampleStatus.textContent = "Loading the stereo sample…";
   const fetchAsset = async (name) => {
     const response = await fetch("./sample/" + name, { signal: request.signal });
-    if (!response.ok) throw new Error("Sample request failed");
+    if (response.status === 404 && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      throw new Error("Sample files are missing. Run npm --prefix v2 run build from the repository root, then reload.",
+        { cause: "missing-local-sample" });
+    }
+    if (!response.ok) throw new Error("Sample request failed.");
     return response;
   };
   try {
@@ -132,7 +136,10 @@ sampleButton.addEventListener("click", async () => {
     sampleStatus.textContent = "Sample ready. Continue to review its calibration and 500–1000 mm depth range.";
     showStep(0);
   } catch (error) {
-    if (!request.signal.aborted) sampleStatus.textContent = "Could not load the sample. Tap Try a sample to retry.";
+    if (!request.signal.aborted) {
+      sampleStatus.textContent = "Could not load the sample. " + (error.cause === "missing-local-sample"
+        ? error.message : "Tap Try a sample to retry.");
+    }
   } finally {
     if (sampleRequest === request) sampleRequest = undefined;
     sampleButton.disabled = Boolean(sampleRequest);

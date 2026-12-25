@@ -15,6 +15,13 @@ const views = ["left", "right"].map((side) => ({
 const status = byId("pair-status");
 const dual = byId("dual-rear");
 const phone = byId("one-camera");
+const autoCamera = byId("auto-camera");
+const touchCameraControls = matchMedia("(pointer: coarse)");
+function showCameraRecommendation() {
+  autoCamera.hidden = !touchCameraControls.matches;
+}
+touchCameraControls.addEventListener("change", showCameraRecommendation);
+showCameraRecommendation();
 let dualLive = false;
 let fallback = "";
 const find = byId("find-cameras");
@@ -121,6 +128,7 @@ function renderViews() {
     previewing && firstFrame ? "Right view" : "Left view";
   dual.disabled = cameraTask || previewing;
   phone.disabled = dual.disabled;
+  autoCamera.disabled = dual.disabled;
   views[0].video.closest(".views").classList.toggle("dual-live", previewing && !single());
   find.disabled = cameraTask || previewing;
   start.disabled = cameraTask || previewing || !validCameraSelection();
@@ -139,7 +147,9 @@ function renderViews() {
 function reportPair() {
   const [left, right] = views.map((view) => live ? view.captured : view.selected);
   if (!left || !right) {
-    if (live) report("Choose One camera for two photos, Dual rear cameras to try a fixed phone pair, or Find cameras to select a rig.");
+    if (live) report(autoCamera.hidden
+      ? "Choose One camera for two photos, Dual rear cameras to try a fixed phone pair, or Find cameras to select a rig."
+      : "Auto camera checks whether two rear lenses can run together and starts the preview.");
     else if (left || right) report("Select the " + (left ? "right" : "left") + " image.");
     else report("Select a left and right image.");
   } else if (left.width !== right.width || left.height !== right.height) {
@@ -396,29 +406,49 @@ async function checkFrames(current) {
   }
 }
 
-phone.addEventListener("click", () => runCameraTask(async current => {
+phone.addEventListener("click", () => runCameraTask(current => startOneCamera(current)));
+
+async function startOneCamera(current, reason = "") {
   previewing = true;
   renderViews();
   const result = await discover(current);
   if (!result || !current()) return;
   if (!views[0].device.value) throw new Error("No camera found. Check browser permissions.");
+  if (reason && result.preferred) {
+    const preferred = result.cameras.find(device => device.deviceId === result.preferred);
+    if (preferred) views[0].device.value = preferred.deviceId;
+  }
   views[1].device.value = "";
+  if (reason) fallback = reason + " One-camera mode active. Capture left, then move right for the second photo.";
   report("Starting camera preview…");
   await openCamera(views[0], current);
-}));
+}
 
-dual.addEventListener("click", () => runCameraTask(async current => {
+dual.addEventListener("click", () => runCameraTask(current => startRearCameras(current, false)));
+autoCamera.addEventListener("click", () => runCameraTask(current => startRearCameras(current, true)));
+
+async function startRearCameras(current, automatic) {
   previewing = true;
   renderViews();
   byId("camera-controls").querySelector(".actions").scrollIntoView({ block: "start" });
-  const result = await discover(current, true);
+  let result;
+  try {
+    result = await discover(current, true);
+  } catch (error) {
+    if (!current()) return;
+    if (!automatic || !["NotFoundError", "OverconstrainedError"].includes(error.name)) throw error;
+    return startOneCamera(current, "The browser could not select rear lenses automatically.");
+  }
   if (!result || !current()) return;
   const { cameras, preferred } = result;
   const rank = c => c.deviceId === preferred ? 0 : /ultra.?wide/i.test(c.label) ? 1 :
     rearLabel.test(c.label) ? 2 : 3;
   const devices = cameras.filter(c => !/front|selfie|user facing|depan/i.test(c.label))
     .sort((a,b) => rank(a) - rank(b));
-  if (!devices.length) throw new Error("No rear camera identified. Try Find cameras.");
+  if (!devices.length) {
+    if (automatic) return startOneCamera(current, "No separate rear lenses were available.");
+    throw new Error("No rear camera identified. Try Find cameras.");
+  }
   const pairs = [];
   for (const [i, a] of devices.entries()) {
     for (const b of devices.slice(i + 1)) {
@@ -451,7 +481,7 @@ dual.addEventListener("click", () => runCameraTask(async current => {
   views[1].device.value = "";
   fallback = failed + " One-camera mode active. Capture left, then move right for the second photo.";
   await openCamera(views[0], current, 1280);
-}));
+}
 
 function snapshot(video) {
   const canvas = document.createElement("canvas");

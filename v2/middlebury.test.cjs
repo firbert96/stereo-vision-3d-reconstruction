@@ -186,6 +186,10 @@ if (process.env.MIDDLEBURY_REFS) {
       const folder = path.resolve(__dirname, "../datasets/v2/middlebury-" + scene);
       const suffix = scene === "adirondack" ? "-half" : "";
       const calibration = path.join(folder, "calibration" + suffix + ".json");
+      await page.route("**/wasm-client.js", route => route.fulfill({
+        contentType: "text/javascript",
+        path: path.join(__dirname, "public/wasm-client.js"),
+      }));
       await page.goto(origin);
       for (const side of ["left", "right"]) {
         await page.setInputFiles("#" + side + "-file", path.join(folder, side + suffix + ".png"));

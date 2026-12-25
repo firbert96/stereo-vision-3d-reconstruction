@@ -60,6 +60,9 @@ test("Mobile sample loads presets, reconstructs and clears on personal input", a
   await page.route("**/sample/left.png", route => route.abort(), {times:1});
   await page.click("#try-sample");
   await page.getByText("Could not load the sample.",{exact:false}).waitFor();
+  await page.route("**/sample/left.png", route => route.fulfill({status:404}), {times:1});
+  await page.click("#try-sample");
+  await page.getByText(/Sample files are missing.*npm --prefix v2 run build/).waitFor();
   await page.click("#try-sample");
   await page.getByText("Sample ready.",{exact:false}).waitFor();
   for (const side of ["left","right"]) {

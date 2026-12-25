@@ -130,6 +130,10 @@ static Mat supportedMatches(Mat strict, Mat candidates) {
     return countNonZero(candidates) > initial ? candidates : strict;
 }
 
+static val process(val left, val right, val config, bool preview, double near, double far);
+static val asArray(const Mat& mat);
+static val rowsOf(const Mat& mat);
+
 static val reconstructRelative(val left, val right, val lens) {
     try {
         Mat images[] = {rgba(left), rgba(right)};
@@ -138,7 +142,7 @@ static val reconstructRelative(val left, val right, val lens) {
         const double focal = std::max(size.width, size.height);
         Mat k = (Mat_<double>(3, 3) << focal, 0, (size.width - 1) / 2.0,
             0, focal, (size.height - 1) / 2.0, 0, 0, 1);
-        Mat distortion;
+        Mat distortion = Mat::zeros(1, 5, CV_64F);
         if (!lens.isUndefined() && !lens.isNull()) {
             k = matrix(lens["matrix"], 3);
             distortion = matrix(lens["distortion"], 1);
@@ -189,7 +193,7 @@ static val reconstructRelative(val left, val right, val lens) {
         triangulatePoints(projection[0], projection[1], normalized[0], normalized[1], homogeneous);
         Matx33d rightRotation(rotation);
         const Vec3d rightTranslation(translation);
-        vector<float> points;
+        vector<Vec3d> landmarks;
         for (int i = 0; i < homogeneous.cols; ++i) {
             if (!mask.at<uchar>(i)) continue;
             double w = homogeneous.at<double>(3, i);
@@ -200,13 +204,36 @@ static val reconstructRelative(val left, val right, val lens) {
             if (!(p[2] > 0 && q[2] > 0 && norm(p) < 50 && norm(q) < 50)) continue;
             if (norm(Point2d(p[0] / p[2], p[1] / p[2]) - normalized[0][i]) > threshold ||
                 norm(Point2d(q[0] / q[2], q[1] / q[2]) - normalized[1][i]) > threshold) continue;
-            const auto color = images[0].at<Vec4b>(cvRound(pixels[0][i].y), cvRound(pixels[0][i].x));
-            points.insert(points.end(), {float(p[0]), float(p[1]), float(p[2]),
-                color[0] / 255.f, color[1] / 255.f, color[2] / 255.f});
+            landmarks.push_back(p);
         }
-        require(points.size() >= 24 * 6, motion);
-        val result = val::object();
-        result.set("points", val(emscripten::typed_memory_view(points.size(), points.data())).call<val>("slice"));
+        require(landmarks.size() >= 24, motion);
+
+        // The recovered translation has unit length. The dense cloud therefore
+        // shares the sparse geometry's relative scale, with no millimeter conversion.
+        val config = val::object();
+        config.set("image_size", val::array(vector<int>{size.width, size.height}));
+        config.set("left_matrix", rowsOf(k));
+        config.set("right_matrix", rowsOf(k));
+        config.set("left_distortion", asArray(distortion));
+        config.set("right_distortion", asArray(distortion));
+        config.set("rotation", rowsOf(rotation));
+        config.set("translation", asArray(translation));
+
+        Rig rig(config, size);
+        const Matx33d rectifyLeft(rig.rotation[0]);
+        vector<double> depths;
+        for (const Vec3d& point : landmarks) {
+            const double z = (rectifyLeft * point)[2];
+            if (z > 0) depths.push_back(z);
+        }
+        require(depths.size() >= 24, motion);
+        std::sort(depths.begin(), depths.end());
+        const double near = 0.55 * depths[depths.size() / 10];
+        const double far = 1.8 * depths[9 * depths.size() / 10];
+        val result = process(left, right, config, false, near, far);
+        const char* insufficient = "Too little of the scene could be reconstructed. Retake both photos with a still, textured subject in good light. Move the phone sideways without turning or zooming.";
+        require(result.typeOf().as<std::string>() != "string", insufficient);
+        require(result["points"]["length"].as<unsigned>() >= 6000, insufficient);
         return result;
     } catch (const std::exception& e) {
         return val(std::string(e.what()));

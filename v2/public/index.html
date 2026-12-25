@@ -11,7 +11,12 @@
 <body>
   <main>
     <header>
-      <h1>Stereo Reconstruction</h1>
+      <div>
+        <h1>Stereo Reconstruction</h1>
+        <p>For more sample images and calibration files, browse the repository’s
+          <a target="_blank" href="https://github.com/firbert96/stereo-vision-3d-reconstruction/tree/codex/stereo-reconstruction-v2.1.0/datasets/v2">datasets/v2 folder</a>.
+        </p>
+      </div>
       <button id="open-viewer">Open 3D viewer</button>
     </header>
     <ol class="steps" aria-label="Reconstruction progress">
@@ -22,7 +27,42 @@
     </ol>
     <section aria-labelledby="source-heading">
       <h2 id="source-heading">Choose your stereo images</h2>
-      <p>Keep the scene still and include the same subject in both views.</p>
+      <div class="capture-guide">
+        <div>
+          <h3>Good capture</h3>
+          <figure class="phone-guide">
+            <div class="phone-diagram" aria-hidden="true">
+              <span class="phone-subject">Subject</span>
+              <span class="phone-position phone-left"><i></i>Left photo</span>
+              <span class="phone-slide">→</span>
+              <span class="phone-position phone-right"><i></i>Right photo</span>
+            </div>
+            <figcaption>Top view · Slide right while keeping the phone facing forward.</figcaption>
+          </figure>
+          <ul>
+            <li><strong>One camera:</strong> Take the left photo first and keep the phone at the same height as you slide right.</li>
+            <li><strong>Two fixed cameras:</strong> Keep the rig still and use <strong>Capture pair</strong>.</li>
+            <li>Keep the whole subject and some textured background visible in both photos.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Retake the photos if</h3>
+          <figure class="phone-guide">
+            <div class="phone-diagram phone-diagram-wrong" aria-hidden="true">
+              <span class="phone-subject">Subject</span>
+              <span class="phone-position phone-left"><i></i>Left photo</span>
+              <span class="phone-slide">↶</span>
+              <span class="phone-position phone-right"><i></i>Turned phone</span>
+            </div>
+            <figcaption>Top view · Turning the phone toward the subject changes its angle.</figcaption>
+          </figure>
+          <ul>
+            <li>You turned, tilted, zoomed, or stayed in the same spot.</li>
+            <li>The subject moved, is blurred, or is cut off.</li>
+            <li>The two views barely overlap.</li>
+          </ul>
+        </div>
+      </div>
       <button id="try-sample" type="button" aria-describedby="sample-status">Try a sample</button>
       <p id="sample-status" class="status" role="status"></p>
       <fieldset class="choices">
@@ -34,6 +74,7 @@
       <div id="camera-controls" hidden>
         <p>Use One camera for a 3D shape or select two fixed cameras for measured depth.</p>
         <div class="actions">
+          <button class="primary" type="button" id="auto-camera" aria-describedby="pair-status" hidden>Auto camera</button>
           <button type="button" id="one-camera" aria-describedby="pair-status">One camera</button>
           <button type="button" id="dual-rear" aria-describedby="pair-status">Dual rear cameras</button>
           <button id="find-cameras">Find cameras</button>

@@ -1,7 +1,7 @@
 import { cameraCalibrationContext, currentStereoPair, stereoPairIssue } from "./app.js";
 import { calibrationIssueForPair, liveCalibrationForPair } from "./calibrated.js";
 import { runStereo } from "./wasm-client.js";
-import { disparityRange } from "./stereo.js";
+import { disparityRange } from "./disparity-range.js";
 import { showReconstruction } from "./viewer.js";
 
 const camera = document.getElementById("manual-form");

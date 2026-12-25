@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "2100000")
 
 import cv2
-from flask import Flask, Response, abort, jsonify, request
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from stereo_engine import calibrate, decode_image, estimate_depth, reconstruct
@@ -61,6 +61,14 @@ def invalid_geometry(_error):
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
+
+
+@app.get("/sample/<name>")
+def stereo_sample(name):
+    if name not in {"left.png", "right.png", "calibration.json"}:
+        abort(404)
+    sample = Path(__file__).resolve().parent.parent / "datasets" / "v2" / "synthetic-close"
+    return send_from_directory(sample, name)
 
 
 @app.post("/api/calibrate")
